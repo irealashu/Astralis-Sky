@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "source": "ESA Gaia DR3 / Hipparcos-HYG 1M Local Neighborhood",
+  "totalStars": 1000000,
+  "recordBytes": 24,
+  "headerBytes": 16,
+  "tiers": [
+    {
+      "id": 0,
+      "file": "stars_tier0.bin",
+      "count": 50000,
+      "bytes": 1200016
+    },
+    {
+      "id": 1,
+      "file": "stars_tier1.bin",
+      "count": 95000,
+      "bytes": 2280016
+    },
+    {
+      "id": 2,
+      "file": "stars_tier2.bin",
+      "count": 95000,
+      "bytes": 2280016
+    },
+    {
+      "id": 3,
+      "file": "stars_tier3.bin",
+      "count": 95000,
+      "bytes": 2280016
+    },
+    {
+      "id": 4,
+      "file": "stars_tier4.bin",
+      "count": 95000,
+      "bytes": 2280016
+    },
+    {
+      "id": 5,
+      "file": "stars_tier5.bin",
+      "count": 95000,
+      "bytes": 2280016
+    },
+    {
+      "id": 6,
+      "file": "stars_tier6.bin",
+      "count": 95000,
+      "bytes": 2280016
+    },
+    {
+      "id": 7,
+      "file": "stars_tier7.bin",
+      "count": 95000,
+      "bytes": 2280016
+    },
+    {
+      "id": 8,
+      "file": "stars_tier8.bin",
+      "count": 95000,
+      "bytes": 2280016
+    },
+    {
+      "id": 9,
+      "file": "stars_tier9.bin",
+      "count": 95000,
+      "bytes": 2280016
+    },
+    {
+      "id": 10,
+      "file": "stars_tier10.bin",
+      "count": 95000,
+      "bytes": 2280016
+    }
+  ]
+}

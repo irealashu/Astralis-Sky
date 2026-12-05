@@ -1,0 +1,6 @@
+{
+  "name": "Astralis Sky",
+  "description": "Astralis Sky is an interactive planetarium running in your web browser. It shows a realistic star map, constellations, planets, and deep-sky objects in real time.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
