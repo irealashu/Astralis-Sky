@@ -90,9 +90,10 @@ export class StarField {
         uSpectralMask: { value: 127.0 },
         uSunAltitude: { value: -25.0 },
         uAtmosphereOn: { value: 1.0 },
-        uLandscapeOn: { value: 1.0 },
+        uLandscapeOn: { value: 0.0 },
         uTime: { value: 0.0 },
-        uBloomIntensity: { value: 0.72 },
+        uBloomIntensity: { value: 0.85 },
+        uStarScale: { value: 1.25 },
         uNightMode: { value: 0.0 },
       },
     });

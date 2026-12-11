@@ -61,7 +61,7 @@ export class CameraController {
   }
 
   public setFovImmediate(fovDeg: number): void {
-    const clamped = THREE.MathUtils.clamp(fovDeg, 0.5, 100);
+    const clamped = THREE.MathUtils.clamp(fovDeg, 0.03, 100);
     this.currentFov = clamped;
     this.targetFov = clamped;
     this.camera.fov = clamped;
@@ -69,7 +69,7 @@ export class CameraController {
   }
 
   public zoomByFactor(factor: number): void {
-    this.targetFov = THREE.MathUtils.clamp(this.targetFov * factor, 0.5, 100);
+    this.targetFov = THREE.MathUtils.clamp(this.targetFov * factor, 0.03, 100);
   }
 
   /** Smoothly slew Planetarium view to target (Az, Alt) along the shortest angular arc. */
@@ -79,8 +79,27 @@ export class CameraController {
     this.targetAz = this.currentAz + delta;
     this.targetAlt = THREE.MathUtils.clamp(altDeg, -89.2, 89.2);
     if (typeof optionalFov === 'number') {
-      this.targetFov = THREE.MathUtils.clamp(optionalFov, 0.5, 100);
+      this.targetFov = THREE.MathUtils.clamp(optionalFov, 0.03, 100);
     }
+  }
+
+  /** Instantly lock Planetarium view to target (Az, Alt) with zero lag (used when tracking across time jumps/warps). */
+  public snapPlanetariumTo(azDeg: number, altDeg: number): void {
+    const curMod = normalizeMod(this.currentAz, 360);
+    const delta = normalizeMod(azDeg - curMod + 540, 360) - 180;
+    const nextAz = this.currentAz + delta;
+    const nextAlt = THREE.MathUtils.clamp(altDeg, -89.2, 89.2);
+    this.currentAz = nextAz;
+    this.targetAz = nextAz;
+    this.currentAlt = nextAlt;
+    this.targetAlt = nextAlt;
+  }
+
+  public isNearTarget(tolDeg = 0.25): boolean {
+    return (
+      Math.abs(this.targetAz - this.currentAz) < tolDeg &&
+      Math.abs(this.targetAlt - this.currentAlt) < tolDeg
+    );
   }
 
   public getNormalizedAz(): number {
@@ -93,9 +112,9 @@ export class CameraController {
 
     this.currentAz = THREE.MathUtils.damp(this.currentAz, this.targetAz, 11, safeDt);
     this.currentAlt = THREE.MathUtils.damp(this.currentAlt, this.targetAlt, 11, safeDt);
-    this.currentFov = THREE.MathUtils.damp(this.currentFov, this.targetFov, 11, safeDt);
+    this.currentFov = THREE.MathUtils.damp(this.currentFov, this.targetFov, 16, safeDt);
 
-    if (Math.abs(this.currentFov - prevFov) > 0.01) {
+    if (Math.abs(this.currentFov - prevFov) > 0.0005) {
       this.camera.fov = this.currentFov;
       this.camera.updateProjectionMatrix();
       this.onFovChangeCallback?.(this.currentFov);
@@ -213,8 +232,13 @@ export class CameraController {
 
   private readonly onWheel = (e: WheelEvent) => {
     e.preventDefault();
-    const clampedDelta = THREE.MathUtils.clamp(e.deltaY, -180, 180);
-    const factor = Math.exp(clampedDelta * 0.0014);
+    let dy = e.deltaY;
+    if (e.deltaMode === 1) dy *= 28; // DOM_DELTA_LINE
+    else if (e.deltaMode === 2) dy *= 240; // DOM_DELTA_PAGE
+    const clampedDelta = THREE.MathUtils.clamp(dy, -320, 320);
+    // Trackpad pinch gestures set ctrlKey=true with small deltaY; boost gain so pinch & scroll zoom feel snappy
+    const gain = e.ctrlKey ? 0.016 : 0.0055;
+    const factor = Math.exp(clampedDelta * gain);
     this.zoomByFactor(factor);
   };
 

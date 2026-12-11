@@ -6,6 +6,7 @@
  */
 import React, { useEffect, useRef } from 'react';
 import { Play, Pause, RotateCcw, ChevronUp, ChevronDown, X } from 'lucide-react';
+import { formatObserverLocalTime } from '../astronomy/time';
 import { useSkyStore } from '../store/useSkyStore';
 
 const MS_MIN = 60_000;
@@ -30,6 +31,7 @@ function scaleToSlider(scale: number): number {
 export const TimeMachine: React.FC = () => {
   const open = useSkyStore((s) => s.timePopoverOpen);
   const setPanelOpen = useSkyStore((s) => s.setPanelOpen);
+  const observer = useSkyStore((s) => s.observer);
   const simTimeMs = useSkyStore((s) => s.simTimeMs);
   const isPlaying = useSkyStore((s) => s.isPlaying);
   const timeScale = useSkyStore((s) => s.timeScale);
@@ -55,13 +57,15 @@ export const TimeMachine: React.FC = () => {
 
   if (!open) return null;
 
-  const d = new Date(simTimeMs);
+  const local = formatObserverLocalTime(new Date(simTimeMs), observer.tz);
+  const [yr, mo, dy] = local.dateStr.split('-');
+  const [hr, mn] = local.timeStr.split(':');
   const parts = [
-    { label: 'Year', value: String(d.getUTCFullYear()), delta: MS_DAY * 365.25 },
-    { label: 'Mon', value: String(d.getUTCMonth() + 1).padStart(2, '0'), delta: MS_DAY * 30 },
-    { label: 'Day', value: String(d.getUTCDate()).padStart(2, '0'), delta: MS_DAY },
-    { label: 'Hour', value: String(d.getUTCHours()).padStart(2, '0'), delta: MS_HOUR },
-    { label: 'Min', value: String(d.getUTCMinutes()).padStart(2, '0'), delta: MS_MIN },
+    { label: 'Year', value: yr || '2026', delta: MS_DAY * 365.25 },
+    { label: 'Mon', value: mo || '01', delta: MS_DAY * 30 },
+    { label: 'Day', value: dy || '01', delta: MS_DAY },
+    { label: 'Hour', value: hr || '00', delta: MS_HOUR },
+    { label: 'Min', value: mn || '00', delta: MS_MIN },
   ];
 
   const sliderVal = scaleToSlider(timeScale);
@@ -77,7 +81,9 @@ export const TimeMachine: React.FC = () => {
     >
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-2.5 border-b border-white/8">
-        <span className="text-xs font-semibold text-slate-100">Time &amp; Ephemeris</span>
+        <span className="text-xs font-semibold text-slate-100">
+          Time &amp; Ephemeris <span className="text-[10px] font-mono text-slate-400 ml-1">{local.shortTz}</span>
+        </span>
         <div className="flex items-center gap-2">
           <button
             type="button"

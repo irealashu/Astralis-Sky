@@ -6,9 +6,11 @@ import React, { useMemo } from 'react';
 import { X, Crosshair } from 'lucide-react';
 import { eqToHor, formatDec, formatRA, LY_PER_PC } from '../astronomy/coordinates';
 import { computeRiseTransitSet } from '../astronomy/riseTransitSet';
+import type { SolarBodyId } from '../astronomy/solarSystem';
 import { dateToJD, getLSTHours } from '../astronomy/time';
 import { useSkyStore } from '../store/useSkyStore';
 import type { SelectedObject } from '../types/catalog';
+import { ModelViewer3D } from './ModelViewer3D';
 
 interface ObjectInspectorProps {
   onCenterTrack: (obj: SelectedObject) => void;
@@ -24,12 +26,8 @@ export const ObjectInspector: React.FC<ObjectInspectorProps> = ({
   const simTimeMs = useSkyStore((s) => s.simTimeMs);
   const solarBodies = useSkyStore((s) => s.solarBodies);
   const nightMode = useSkyStore((s) => s.nightMode);
-  const anyPanelOpen = useSkyStore(
-    (s) =>
-      s.filterDrawerOpen ||
-      s.timePopoverOpen ||
-      s.locationModalOpen ||
-      s.creditsModalOpen
+  const modalOpen = useSkyStore(
+    (s) => s.locationModalOpen || s.creditsModalOpen
   );
 
   // Resolve live coordinates for moving Solar System bodies
@@ -85,13 +83,13 @@ export const ObjectInspector: React.FC<ObjectInspectorProps> = ({
     );
   }, [sel, live, simTimeMs, observer.lat, observer.lng, observer.tz]);
 
-  if (!sel || !live || anyPanelOpen) return null;
+  if (!sel || !live) return null;
 
   const distDisplay = (() => {
-    if (sel.kind === 'moon' && live.distKm) {
+    if ((sel.kind === 'moon' || sel.kind === 'model3d') && live.distKm) {
       return `${Math.round(live.distKm).toLocaleString()} km`;
     }
-    if ((sel.kind === 'sun' || sel.kind === 'planet') && live.distAu) {
+    if ((sel.kind === 'sun' || sel.kind === 'planet' || sel.kind === 'model3d') && live.distAu) {
       return `${live.distAu.toFixed(3)} AU`;
     }
     if (typeof sel.distLy === 'number' && sel.distLy > 0) {
@@ -143,7 +141,7 @@ export const ObjectInspector: React.FC<ObjectInspectorProps> = ({
 
   return (
     <aside
-      className={`fixed left-4 sm:left-6 top-16 z-30 w-[292px] max-h-[calc(100vh-140px)] overflow-y-auto rounded-xl border shadow-2xl ${
+      className={`${modalOpen ? 'hidden' : ''} fixed left-4 sm:left-6 top-16 z-30 w-[292px] max-h-[calc(100vh-132px)] overflow-y-auto rounded-xl border shadow-2xl ${
         nightMode
           ? 'bg-[#120406]/94 border-red-900/55'
           : 'bg-[#070b14]/92 border-white/12'
@@ -176,10 +174,38 @@ export const ObjectInspector: React.FC<ObjectInspectorProps> = ({
         </button>
       </div>
 
+      {/* Interactive 3D Preview for Solar System Bodies & Stellarium 3D GLB Models */}
+      {(sel.glbUrl || sel.kind === 'planet' || sel.kind === 'moon' || sel.kind === 'sun') && (
+        <ModelViewer3D
+          glbUrl={sel.glbUrl}
+          planetId={
+            !sel.glbUrl && (sel.kind === 'planet' || sel.kind === 'moon' || sel.kind === 'sun')
+              ? (sel.id as SolarBodyId)
+              : undefined
+          }
+          nightMode={nightMode}
+        />
+      )}
+
+      {/* Real ZTF DSO Image Preview when available */}
+      {sel.dsoImage && (
+        <div className="relative w-full h-[132px] border-b border-white/8 bg-black overflow-hidden">
+          <img
+            src={sel.dsoImage}
+            alt={sel.name}
+            className="w-full h-full object-contain"
+            style={nightMode ? { filter: 'sepia(1) hue-rotate(-50deg) saturate(4)' } : undefined}
+          />
+          <div className="absolute bottom-1.5 right-2 text-[9px] font-mono uppercase tracking-wider text-slate-400/80">
+            ZTF Sky Survey
+          </div>
+        </div>
+      )}
+
       {/* Telemetry Table */}
-      <div className="px-4 py-2.5 divide-y divide-white/6">
+      <div className="px-4 py-1.5 divide-y divide-white/6">
         {rows.map((r) => (
-          <div key={r.label} className="py-1.5 flex items-baseline justify-between gap-3">
+          <div key={r.label} className="py-1 flex items-baseline justify-between gap-3">
             <span className="text-[11px] text-slate-400 shrink-0">{r.label}</span>
             <span className="text-[11px] font-mono tabular-nums text-slate-100 text-right truncate">
               {r.value}
@@ -190,7 +216,7 @@ export const ObjectInspector: React.FC<ObjectInspectorProps> = ({
 
       {/* Rise / Transit / Set Strip */}
       {rts && (
-        <div className="px-4 py-2.5 border-t border-white/8 grid grid-cols-3 gap-2 text-center">
+        <div className="px-4 py-2 border-t border-white/8 grid grid-cols-3 gap-2 text-center">
           <div>
             <div className="text-[10px] text-slate-500 uppercase tracking-wider">Rise</div>
             <div className="text-[11px] font-mono tabular-nums text-slate-200 mt-0.5">
@@ -213,13 +239,13 @@ export const ObjectInspector: React.FC<ObjectInspectorProps> = ({
       )}
 
       {sel.notes && (
-        <p className="px-4 py-2.5 border-t border-white/8 text-[11px] leading-relaxed text-slate-400">
+        <p className="px-4 py-2 border-t border-white/8 text-[11px] leading-snug text-slate-400">
           {sel.notes}
         </p>
       )}
 
       {/* Primary Action */}
-      <div className="px-4 py-3 border-t border-white/8">
+      <div className="px-4 py-2.5 border-t border-white/8">
         <button
           type="button"
           onClick={() => onCenterTrack(sel)}

@@ -47,11 +47,18 @@ export const FilterDrawer: React.FC<FilterDrawerProps> = ({ getHRSamples }) => {
   const maxDistLy = useSkyStore((s) => s.maxDistLy);
   const spectralMask = useSkyStore((s) => s.spectralMask);
   const bloomIntensity = useSkyStore((s) => s.bloomIntensity);
+  const starScale = useSkyStore((s) => s.starScale);
+  const milkyWayIntensity = useSkyStore((s) => s.milkyWayIntensity);
+  const constellationLineOpacity = useSkyStore((s) => s.constellationLineOpacity);
+  const planetScale = useSkyStore((s) => s.planetScale);
+  const labelDensity = useSkyStore((s) => s.labelDensity);
   const starsLoaded = useSkyStore((s) => s.starsLoaded);
   const selectedObject = useSkyStore((s) => s.selectedObject);
   const nightMode = useSkyStore((s) => s.nightMode);
+  const showMeteors = useSkyStore((s) => s.showMeteors);
 
   const setFilter = useSkyStore((s) => s.setFilter);
+  const toggleLayer = useSkyStore((s) => s.toggleLayer);
   const toggleSpectralClass = useSkyStore((s) => s.toggleSpectralClass);
 
   const hrCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -188,22 +195,27 @@ export const FilterDrawer: React.FC<FilterDrawerProps> = ({ getHRSamples }) => {
 
   const resetFilters = () => {
     setFilter({
-      magLimit: 6.5,
-      bortleScale: 4,
+      magLimit: 8.2,
+      bortleScale: 2,
       minDistLy: 0,
       maxDistLy: 16000,
       spectralMask: 127,
-      bloomIntensity: 0.72,
+      bloomIntensity: 0.85,
+      starScale: 1.25,
+      milkyWayIntensity: 1.0,
+      constellationLineOpacity: 0.42,
+      planetScale: 1.0,
+      labelDensity: 1.0,
     });
   };
 
   const applyPreset = (preset: 'naked' | 'bino' | 'gaia') => {
     if (preset === 'naked') {
-      setFilter({ magLimit: 6.5, bortleScale: 4, bloomIntensity: 0.72, maxDistLy: 16000 });
+      setFilter({ magLimit: 6.5, bortleScale: 3, bloomIntensity: 0.78, starScale: 1.15, maxDistLy: 16000 });
     } else if (preset === 'bino') {
-      setFilter({ magLimit: 9.5, bortleScale: 2, bloomIntensity: 0.85, maxDistLy: 16000 });
+      setFilter({ magLimit: 10.0, bortleScale: 2, bloomIntensity: 0.9, starScale: 1.3, maxDistLy: 16000 });
     } else {
-      setFilter({ magLimit: 14.5, bortleScale: 1, bloomIntensity: 0.95, maxDistLy: 16000 });
+      setFilter({ magLimit: 16.0, bortleScale: 1, bloomIntensity: 1.05, starScale: 1.45, maxDistLy: 16000 });
     }
   };
 
@@ -268,6 +280,24 @@ export const FilterDrawer: React.FC<FilterDrawerProps> = ({ getHRSamples }) => {
         </div>
       </div>
 
+      {/* Meteor Showers Toggle */}
+      <div className="px-4 py-2.5 border-b border-white/8 flex items-center justify-between">
+        <span className="text-[11px] text-slate-400">Meteor Showers</span>
+        <button
+          type="button"
+          onClick={() => toggleLayer('showMeteors')}
+          className={`px-2.5 py-0.5 rounded text-[10px] font-medium border transition-colors cursor-pointer ${
+            showMeteors
+              ? nightMode
+                ? 'bg-red-900/50 border-red-500/45 text-red-100'
+                : 'bg-sky-500/20 border-sky-400/40 text-sky-200'
+              : 'bg-white/4 border-white/8 text-slate-400'
+          }`}
+        >
+          {showMeteors ? 'ON' : 'OFF'}
+        </button>
+      </div>
+
       {/* Sliders */}
       <div className="px-4 py-3.5 space-y-4 border-b border-white/8">
         <div>
@@ -278,10 +308,90 @@ export const FilterDrawer: React.FC<FilterDrawerProps> = ({ getHRSamples }) => {
           <input
             type="range"
             min={3.5}
-            max={16}
+            max={16.5}
             step={0.1}
             value={magLimit}
             onChange={(e) => setFilter({ magLimit: Number(e.target.value) })}
+            className="w-full accent-sky-400 h-1 bg-white/12 rounded-lg appearance-none cursor-pointer"
+          />
+        </div>
+
+        <div>
+          <div className="flex justify-between text-[11px] mb-1.5">
+            <span className="text-slate-400">Star Size Scale</span>
+            <span className="font-mono tabular-nums text-slate-100">{starScale.toFixed(2)}×</span>
+          </div>
+          <input
+            type="range"
+            min={0.5}
+            max={2.5}
+            step={0.05}
+            value={starScale}
+            onChange={(e) => setFilter({ starScale: Number(e.target.value) })}
+            className="w-full accent-sky-400 h-1 bg-white/12 rounded-lg appearance-none cursor-pointer"
+          />
+        </div>
+
+        <div>
+          <div className="flex justify-between text-[11px] mb-1.5">
+            <span className="text-slate-400">Planet &amp; Moon Scale</span>
+            <span className="font-mono tabular-nums text-slate-100">{planetScale.toFixed(1)}×</span>
+          </div>
+          <input
+            type="range"
+            min={1.0}
+            max={4.0}
+            step={0.1}
+            value={planetScale}
+            onChange={(e) => setFilter({ planetScale: Number(e.target.value) })}
+            className="w-full accent-sky-400 h-1 bg-white/12 rounded-lg appearance-none cursor-pointer"
+          />
+        </div>
+
+        <div>
+          <div className="flex justify-between text-[11px] mb-1.5">
+            <span className="text-slate-400">Milky Way Brightness</span>
+            <span className="font-mono tabular-nums text-slate-100">{Math.round(milkyWayIntensity * 100)}%</span>
+          </div>
+          <input
+            type="range"
+            min={0}
+            max={2.0}
+            step={0.05}
+            value={milkyWayIntensity}
+            onChange={(e) => setFilter({ milkyWayIntensity: Number(e.target.value) })}
+            className="w-full accent-sky-400 h-1 bg-white/12 rounded-lg appearance-none cursor-pointer"
+          />
+        </div>
+
+        <div>
+          <div className="flex justify-between text-[11px] mb-1.5">
+            <span className="text-slate-400">Constellation Lines</span>
+            <span className="font-mono tabular-nums text-slate-100">{Math.round(constellationLineOpacity * 100)}%</span>
+          </div>
+          <input
+            type="range"
+            min={0.1}
+            max={1.0}
+            step={0.05}
+            value={constellationLineOpacity}
+            onChange={(e) => setFilter({ constellationLineOpacity: Number(e.target.value) })}
+            className="w-full accent-sky-400 h-1 bg-white/12 rounded-lg appearance-none cursor-pointer"
+          />
+        </div>
+
+        <div>
+          <div className="flex justify-between text-[11px] mb-1.5">
+            <span className="text-slate-400">Sky Label Density</span>
+            <span className="font-mono tabular-nums text-slate-100">{Math.round(labelDensity * 100)}%</span>
+          </div>
+          <input
+            type="range"
+            min={0}
+            max={2.0}
+            step={0.1}
+            value={labelDensity}
+            onChange={(e) => setFilter({ labelDensity: Number(e.target.value) })}
             className="w-full accent-sky-400 h-1 bg-white/12 rounded-lg appearance-none cursor-pointer"
           />
         </div>

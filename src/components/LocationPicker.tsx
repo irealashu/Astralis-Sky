@@ -5,32 +5,11 @@
  *  - Manual latitude / longitude input
  *  - Interactive procedural SVG world map (click anywhere to drop observer pin)
  */
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { X, Navigation, Search, MapPin } from 'lucide-react';
 import { useSkyStore } from '../store/useSkyStore';
 import type { CityRecord } from '../types/catalog';
-
-// Minimalist procedural equirectangular SVG continent outlines (0..360 x 0..180, original simplified geometry)
-const CONTINENT_PATHS = [
-  // North America
-  'M 18,32 L 54,22 L 82,28 L 96,42 L 106,52 L 96,68 L 88,78 L 80,82 L 72,72 L 60,64 L 46,56 L 34,44 Z',
-  // Greenland
-  'M 122,12 L 148,10 L 154,24 L 138,32 L 126,24 Z',
-  // South America
-  'M 98,84 L 116,84 L 134,98 L 128,120 L 116,142 L 108,154 L 102,140 L 100,114 L 94,96 Z',
-  // Europe
-  'M 170,28 L 194,20 L 218,24 L 222,42 L 204,48 L 188,52 L 172,48 L 166,38 Z',
-  // Africa
-  'M 164,56 L 196,54 L 218,62 L 230,80 L 224,104 L 208,128 L 196,132 L 188,112 L 176,94 L 160,78 Z',
-  // Asia
-  'M 218,22 L 274,18 L 326,26 L 336,42 L 314,62 L 296,76 L 280,84 L 266,74 L 254,82 L 238,72 L 222,60 L 214,44 Z',
-  // Japan / Maritime SE Asia
-  'M 314,50 L 322,46 L 324,58 L 316,60 Z',
-  'M 284,88 L 314,92 L 310,98 L 282,96 Z',
-  // Australia & NZ
-  'M 294,106 L 326,104 L 336,120 L 326,136 L 302,134 L 292,122 Z',
-  'M 344,132 L 352,136 L 348,146 L 340,142 Z',
-];
+import { FlatMapPicker } from './FlatMapPicker';
 
 export const LocationPicker: React.FC = () => {
   const open = useSkyStore((s) => s.locationModalOpen);
@@ -44,6 +23,11 @@ export const LocationPicker: React.FC = () => {
   const [latInput, setLatInput] = useState(observer.lat.toFixed(4));
   const [lngInput, setLngInput] = useState(observer.lng.toFixed(4));
   const [geoMsg, setGeoMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setLatInput(observer.lat.toFixed(4));
+    setLngInput(observer.lng.toFixed(4));
+  }, [observer.lat, observer.lng]);
 
   const filteredCities = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -115,14 +99,9 @@ export const LocationPicker: React.FC = () => {
     );
   };
 
-  const handleMapClick = (e: React.MouseEvent<SVGSVGElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const nx = (e.clientX - rect.left) / rect.width;
-    const ny = (e.clientY - rect.top) / rect.height;
-    const lng = Number(((nx * 360) - 180).toFixed(3));
-    const lat = Number((90 - ny * 180).toFixed(3));
-    setLatInput(String(lat));
-    setLngInput(String(lng));
+  const handleMapPick = (lat: number, lng: number) => {
+    setLatInput(lat.toFixed(4));
+    setLngInput(lng.toFixed(4));
     setObserver({
       name: `Site ${Math.abs(lat).toFixed(1)}°${lat >= 0 ? 'N' : 'S'} ${Math.abs(lng).toFixed(1)}°${lng >= 0 ? 'E' : 'W'}`,
       country: 'Map Pin',
@@ -131,9 +110,6 @@ export const LocationPicker: React.FC = () => {
       tz: 'UTC',
     });
   };
-
-  const pinX = observer.lng + 180;
-  const pinY = 90 - observer.lat;
 
   return (
     <div
@@ -166,53 +142,14 @@ export const LocationPicker: React.FC = () => {
           </button>
         </div>
 
-        {/* Procedural Interactive World Map */}
+        {/* Flat Interactive Map (Google-Maps-style slippy tiles) */}
         <div className="px-5 pt-4 pb-3 border-b border-white/8">
-          <svg
-            viewBox="0 0 360 180"
-            onClick={handleMapClick}
-            className="w-full h-44 rounded-lg border border-white/10 bg-[#050811] cursor-crosshair block"
-          >
-            {/* Graticule lines */}
-            {[30, 60, 90, 120, 150].map((y) => (
-              <line
-                key={`lat-${y}`}
-                x1={0}
-                y1={y}
-                x2={360}
-                y2={y}
-                stroke={y === 90 ? 'rgba(148,163,184,0.22)' : 'rgba(148,163,184,0.08)'}
-                strokeWidth={0.5}
-              />
-            ))}
-            {[60, 120, 180, 240, 300].map((x) => (
-              <line
-                key={`lng-${x}`}
-                x1={x}
-                y1={0}
-                x2={x}
-                y2={180}
-                stroke={x === 180 ? 'rgba(148,163,184,0.20)' : 'rgba(148,163,184,0.08)'}
-                strokeWidth={0.5}
-              />
-            ))}
-
-            {/* Procedural simplified continents */}
-            {CONTINENT_PATHS.map((d, i) => (
-              <path
-                key={i}
-                d={d}
-                fill={nightMode ? 'rgba(127,29,29,0.36)' : 'rgba(51,65,85,0.45)'}
-                stroke={nightMode ? 'rgba(248,113,113,0.35)' : 'rgba(148,163,184,0.28)'}
-                strokeWidth={0.6}
-              />
-            ))}
-
-            {/* Observer reticle pin */}
-            <line x1={pinX - 8} y1={pinY} x2={pinX + 8} y2={pinY} stroke="#38bdf8" strokeWidth={0.8} />
-            <line x1={pinX} y1={pinY - 8} x2={pinX} y2={pinY + 8} stroke="#38bdf8" strokeWidth={0.8} />
-            <circle cx={pinX} cy={pinY} r={3.2} fill="#38bdf8" stroke="#070b14" strokeWidth={1} />
-          </svg>
+          <FlatMapPicker
+            lat={observer.lat}
+            lng={observer.lng}
+            nightMode={nightMode}
+            onPick={handleMapPick}
+          />
 
           {/* Manual Lat/Lng + Geolocation */}
           <form onSubmit={applyManual} className="mt-3 flex flex-wrap items-center gap-2">

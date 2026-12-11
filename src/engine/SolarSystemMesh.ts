@@ -1,227 +1,254 @@
 /**
- * Procedural Solar System Renderer:
- *  - Sun with soft coronal glow
- *  - Phased Moon with dynamically rendered accurate illuminated terminator & lunar maria
- *  - 7 Planets (Mercury..Neptune) with procedural discs, Jupiter bands, and Saturn rings
- *  - Smooth continuous positioning every frame (zero skidding or discrete jumps)
+ * 3D Stellarium-Powered Solar System Renderer:
+ *  - Sun: 3D HEALPix-textured solar photosphere + additive Stellarium corona sprite
+ *  - Moon: 3D HEALPix-textured lunar sphere with NASA CGI Moon Kit albedo + normal map
+ *          and real 3D directional solar phase illumination + subtle earthshine
+ *  - 7 Planets (Mercury..Neptune): Real 3D HEALPix-textured spheres with axial tilt,
+ *    continuous rotation, Saturn's 3D textured ring system, Mars atmospheric rim,
+ *    and wide-FOV optical glare halos that smoothly reveal the 3D discs on zoom.
  */
 import * as THREE from 'three';
 import type { SolarBodyId, SolarSystemBodyState } from '../astronomy/solarSystem';
+import { createHealpixSphereGeometry, loadHealpixTileTextures } from './HealpixSphere';
 
-function createSunTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 256;
-  const ctx = c.getContext('2d')!;
-  const grad = ctx.createRadialGradient(128, 128, 4, 128, 128, 126);
-  grad.addColorStop(0, 'rgba(255, 255, 255, 1)');
-  grad.addColorStop(0.18, 'rgba(255, 250, 224, 0.98)');
-  grad.addColorStop(0.32, 'rgba(255, 222, 145, 0.55)');
-  grad.addColorStop(0.62, 'rgba(255, 178, 72, 0.16)');
-  grad.addColorStop(1, 'rgba(255, 150, 40, 0)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 256, 256);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+interface PlanetRenderUnit {
+  id: SolarBodyId;
+  root: THREE.Group;
+  tiltGroup: THREE.Group;
+  sphereMesh: THREE.Mesh;
+  materials: Array<THREE.MeshStandardMaterial | THREE.MeshBasicMaterial>;
+  textures: Array<THREE.Texture | null>;
+  normalTextures: Array<THREE.Texture | null>;
+  haloSprite: THREE.Sprite;
+  extraMesh?: THREE.Object3D;
+  siderealPeriodSec: number;
+  baseColorHex: number;
 }
 
-function createPlanetTexture(id: SolarBodyId, hex: string): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 160;
-  c.height = 160;
-  const ctx = c.getContext('2d')!;
-  const cx = 80;
-  const cy = 80;
+const AXIAL_TILT_DEG: Record<SolarBodyId, number> = {
+  sun: 7.25,
+  moon: 6.68,
+  mercury: 0.03,
+  venus: 177.4,
+  mars: 25.19,
+  jupiter: 3.13,
+  saturn: 26.73,
+  uranus: 97.77,
+  neptune: 28.32,
+};
 
-  // Soft outer optical halo
-  const halo = ctx.createRadialGradient(cx, cy, 8, cx, cy, 74);
-  halo.addColorStop(0, hex);
-  halo.addColorStop(0.34, `${hex}99`);
-  halo.addColorStop(0.65, `${hex}28`);
-  halo.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = halo;
-  ctx.fillRect(0, 0, 160, 160);
+// Real sidereal rotation periods in seconds (negative = retrograde; 0 = tidally locked Moon)
+const SIDEREAL_PERIOD_SEC: Record<SolarBodyId, number> = {
+  sun: 25.38 * 86400,
+  moon: 0,
+  mercury: 58.646 * 86400,
+  venus: -243.025 * 86400,
+  mars: 24.6229 * 3600,
+  jupiter: 9.925 * 3600,
+  saturn: 10.656 * 3600,
+  uranus: -17.24 * 3600,
+  neptune: 16.11 * 3600,
+};
 
-  // Saturn's iconic tilted procedural ring system
-  if (id === 'saturn') {
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.rotate(-0.38);
-    ctx.strokeStyle = 'rgba(235, 214, 168, 0.85)';
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 56, 16, 0, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.strokeStyle = 'rgba(180, 156, 114, 0.5)';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 46, 12.5, 0, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
+const J2000_MS = Date.UTC(2000, 0, 1, 12, 0, 0);
+
+const BODY_COLORS: Record<SolarBodyId, number> = {
+  sun: 0xfff4d2,
+  moon: 0xe8ecf4,
+  mercury: 0xc8bfb3,
+  venus: 0xf6e6c2,
+  mars: 0xe6845c,
+  jupiter: 0xe4c8a0,
+  saturn: 0xebd7aa,
+  uranus: 0xa4dfe8,
+  neptune: 0x6296f5,
+};
+
+function createSaturnRingGeometry(innerR: number, outerR: number, segments = 80): THREE.BufferGeometry {
+  const geo = new THREE.RingGeometry(innerR, outerR, segments, 1);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const uv = geo.attributes.uv as THREE.BufferAttribute;
+  const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    const r = v.length();
+    const rNorm = THREE.MathUtils.clamp((r - innerR) / (outerR - innerR), 0, 1);
+    // Stellarium's saturn_rings.png is a vertical radial strip (inner edge at bottom, outer at top)
+    uv.setXY(i, 0.5, 1.0 - rNorm);
   }
-
-  // Crisp planetary disc
-  const r = id === 'jupiter' ? 24 : id === 'saturn' ? 20 : id === 'venus' ? 18 : 15;
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(cx, cy, r, 0, Math.PI * 2);
-  ctx.clip();
-
-  const discGrad = ctx.createRadialGradient(cx - r * 0.3, cy - r * 0.3, 2, cx, cy, r * 1.15);
-  discGrad.addColorStop(0, '#ffffff');
-  discGrad.addColorStop(0.28, hex);
-  discGrad.addColorStop(1, '#1e293b');
-  ctx.fillStyle = discGrad;
-  ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
-
-  // Subtle zonal bands on Jupiter
-  if (id === 'jupiter') {
-    ctx.fillStyle = 'rgba(155, 92, 54, 0.42)';
-    ctx.fillRect(cx - r, cy - 8, r * 2, 4.5);
-    ctx.fillRect(cx - r, cy + 3, r * 2, 5);
-    ctx.fillStyle = 'rgba(255, 240, 215, 0.35)';
-    ctx.fillRect(cx - r, cy - 2, r * 2, 4);
-  }
-  ctx.restore();
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  uv.needsUpdate = true;
+  // Lay flat in XZ plane (equatorial plane of Saturn)
+  geo.rotateX(-Math.PI / 2);
+  return geo;
 }
 
 export class SolarSystemLayer {
   public readonly group: THREE.Group;
-  private readonly sprites = new Map<SolarBodyId, THREE.Sprite>();
-  private readonly moonCanvas: HTMLCanvasElement;
-  private readonly moonTex: THREE.CanvasTexture;
-  private lastMoonPhaseKey = -1;
+  private readonly units = new Map<SolarBodyId, PlanetRenderUnit>();
+  private readonly sharedSphereGeo: THREE.BufferGeometry;
+  private readonly sunLight: THREE.DirectionalLight;
+  private readonly ambientLight: THREE.AmbientLight;
+  private readonly haloTex: THREE.Texture;
+  private readonly coronaTex: THREE.Texture;
+  private readonly saturnRingTex: THREE.Texture;
+  private readonly marsAtmoTex: THREE.Texture;
   private readonly tmpVec = new THREE.Vector3();
+  private readonly tmpSunHor = new THREE.Vector3(0, 1, 0);
 
   constructor() {
     this.group = new THREE.Group();
 
-    // Dynamic phased Moon canvas
-    this.moonCanvas = document.createElement('canvas');
-    this.moonCanvas.width = 192;
-    this.moonCanvas.height = 192;
-    this.moonTex = new THREE.CanvasTexture(this.moonCanvas);
-    this.moonTex.colorSpace = THREE.SRGBColorSpace;
-    this.drawMoonPhase(0.75, true);
+    // Shared 12-face HEALPix unit sphere (subdivisions = 14 -> smooth 3D planetary spheres)
+    this.sharedSphereGeo = createHealpixSphereGeometry({
+      radius: 1.0,
+      subdivisions: 14,
+      frame: 'planet',
+      inward: false,
+    });
 
-    const defs: Array<{ id: SolarBodyId; color: string }> = [
-      { id: 'sun', color: '#fff4d2' },
-      { id: 'moon', color: '#e5e7eb' },
-      { id: 'mercury', color: '#c8bfb3' },
-      { id: 'venus', color: '#f3e1b9' },
-      { id: 'mars', color: '#e27b58' },
-      { id: 'jupiter', color: '#e0c097' },
-      { id: 'saturn', color: '#e6d3a3' },
-      { id: 'uranus', color: '#9ed9e3' },
-      { id: 'neptune', color: '#5c8ef0' },
+    // Real 3D solar lighting for planets & Moon (balanced ambient so planets are always crisply legible)
+    this.sunLight = new THREE.DirectionalLight(0xfff9ee, 3.2);
+    this.sunLight.position.set(1, 0.5, 0.5);
+    this.ambientLight = new THREE.AmbientLight(0x3a4a68, 0.72);
+    this.group.add(this.sunLight, this.ambientLight);
+
+    const loader = new THREE.TextureLoader();
+    this.haloTex = loader.load('./assets/stellarium/textures/halo.png');
+    this.haloTex.colorSpace = THREE.SRGBColorSpace;
+    this.coronaTex = loader.load('./assets/stellarium/textures/corona.jpg');
+    this.coronaTex.colorSpace = THREE.SRGBColorSpace;
+    this.saturnRingTex = loader.load('./assets/stellarium/textures/saturn_rings.png');
+    this.saturnRingTex.colorSpace = THREE.SRGBColorSpace;
+    this.saturnRingTex.wrapS = THREE.ClampToEdgeWrapping;
+    this.saturnRingTex.wrapT = THREE.ClampToEdgeWrapping;
+    this.marsAtmoTex = loader.load('./assets/stellarium/textures/mars_atmosphere.png');
+    this.marsAtmoTex.colorSpace = THREE.SRGBColorSpace;
+
+    const bodies: SolarBodyId[] = [
+      'sun',
+      'moon',
+      'mercury',
+      'venus',
+      'mars',
+      'jupiter',
+      'saturn',
+      'uranus',
+      'neptune',
     ];
 
-    for (const d of defs) {
-      const map =
-        d.id === 'sun'
-          ? createSunTexture()
-          : d.id === 'moon'
-            ? this.moonTex
-            : createPlanetTexture(d.id, d.color);
-      const mat = new THREE.SpriteMaterial({
-        map,
-        transparent: true,
-        depthWrite: false,
-        blending: d.id === 'sun' ? THREE.AdditiveBlending : THREE.NormalBlending,
-      });
-      const sprite = new THREE.Sprite(mat);
-      sprite.renderOrder = 4;
-      this.sprites.set(d.id, sprite);
-      this.group.add(sprite);
+    for (const id of bodies) {
+      this.units.set(id, this.buildBodyUnit(id));
     }
   }
 
-  /** Procedurally render accurate lunar phase disc with soft earthshine & maria texture */
-  private drawMoonPhase(phaseFraction: number, waxing: boolean): void {
-    const ctx = this.moonCanvas.getContext('2d');
-    if (!ctx) return;
-    const w = this.moonCanvas.width;
-    const cx = w / 2;
-    const cy = w / 2;
-    const r = 64;
-    ctx.clearRect(0, 0, w, w);
+  private buildBodyUnit(id: SolarBodyId): PlanetRenderUnit {
+    const root = new THREE.Group();
+    const tiltGroup = new THREE.Group();
+    tiltGroup.rotation.z = THREE.MathUtils.degToRad(AXIAL_TILT_DEG[id]);
+    root.add(tiltGroup);
 
-    // Subtle atmospheric moonlight aureole
-    const glow = ctx.createRadialGradient(cx, cy, r * 0.7, cx, cy, r * 1.45);
-    glow.addColorStop(0, `rgba(226, 234, 248, ${0.12 + 0.25 * phaseFraction})`);
-    glow.addColorStop(1, 'rgba(226, 234, 248, 0)');
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, w, w);
+    const baseUrl = `./assets/stellarium/planets/${id}`;
+    const textures = loadHealpixTileTextures(baseUrl, { srgb: true });
+    const normalTextures =
+      id === 'moon'
+        ? loadHealpixTileTextures('./assets/stellarium/planets/moon-normal', { srgb: false })
+        : new Array(12).fill(null);
 
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.clip();
-
-    // Base sunlit regolith + procedural lunar maria patches
-    ctx.fillStyle = '#e7e5df';
-    ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
-
-    const maria: Array<[number, number, number, number]> = [
-      [-18, -14, 24, 0.2],
-      [14, -18, 22, 0.24],
-      [26, 2, 18, 0.22],
-      [-6, 12, 26, 0.14],
-      [-28, 10, 16, 0.16],
-      [8, -4, 15, 0.18],
-    ];
-    for (const [mx, my, mr, alpha] of maria) {
-      const mg = ctx.createRadialGradient(cx + mx, cy + my, 2, cx + mx, cy + my, mr);
-      mg.addColorStop(0, `rgba(92, 96, 104, ${alpha})`);
-      mg.addColorStop(1, 'rgba(92, 96, 104, 0)');
-      ctx.fillStyle = mg;
-      ctx.beginPath();
-      ctx.arc(cx + mx, cy + my, mr, 0, Math.PI * 2);
-      ctx.fill();
+    const materials: Array<THREE.MeshStandardMaterial | THREE.MeshBasicMaterial> = [];
+    for (let f = 0; f < 12; f++) {
+      if (id === 'sun') {
+        materials.push(
+          new THREE.MeshBasicMaterial({
+            map: textures[f],
+            color: 0xfff8e6,
+            depthWrite: true,
+          })
+        );
+      } else {
+        const isMoon = id === 'moon';
+        materials.push(
+          new THREE.MeshStandardMaterial({
+            map: textures[f],
+            normalMap: isMoon ? normalTextures[f] : null,
+            normalScale: isMoon ? new THREE.Vector2(0.55, 0.55) : undefined,
+            roughness: isMoon ? 0.94 : id === 'venus' ? 0.85 : 0.78,
+            metalness: 0.0,
+            emissive: new THREE.Color(isMoon ? 0x101828 : 0x090e18),
+            emissiveIntensity: isMoon ? 0.35 : 0.16,
+          })
+        );
+      }
     }
 
-    // Shadow terminator (pixel-accurate cosine illumination across the lunar sphere)
-    // waxing: right limb illuminated (+x); waning: left limb illuminated (-x)
-    const dir = waxing ? 1 : -1;
-    const k = Math.cos(phaseFraction * Math.PI); // +1 at New, 0 at Quarter, -1 at Full
+    const sphereMesh = new THREE.Mesh(this.sharedSphereGeo, materials);
+    sphereMesh.renderOrder = 4;
+    tiltGroup.add(sphereMesh);
 
-    ctx.fillStyle = 'rgba(11, 16, 28, 0.90)';
-    ctx.beginPath();
-    // Dark hemisphere limb
-    if (dir > 0) {
-      // Shadow covers left semicircle + terminator ellipse
-      ctx.arc(cx, cy, r + 1, Math.PI * 0.5, Math.PI * 1.5, false);
-    } else {
-      // Shadow covers right semicircle + terminator ellipse
-      ctx.arc(cx, cy, r + 1, -Math.PI * 0.5, Math.PI * 0.5, false);
+    let extraMesh: THREE.Object3D | undefined;
+
+    // Saturn 3D Ring System
+    if (id === 'saturn') {
+      const ringGeo = createSaturnRingGeometry(1.24, 2.38, 84);
+      const ringMat = new THREE.MeshStandardMaterial({
+        map: this.saturnRingTex,
+        transparent: true,
+        opacity: 0.94,
+        side: THREE.DoubleSide,
+        roughness: 0.8,
+        metalness: 0.0,
+        depthWrite: false,
+        emissive: new THREE.Color(0x2d2618),
+        emissiveIntensity: 0.25,
+      });
+      const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+      ringMesh.renderOrder = 4;
+      tiltGroup.add(ringMesh);
+      extraMesh = ringMesh;
+    } else if (id === 'mars') {
+      // Subtle Mars atmospheric limb glow
+      const atmoMat = new THREE.SpriteMaterial({
+        map: this.marsAtmoTex,
+        color: 0xffa07a,
+        transparent: true,
+        opacity: 0.32,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const atmoSprite = new THREE.Sprite(atmoMat);
+      atmoSprite.scale.set(2.35, 2.35, 1);
+      atmoSprite.renderOrder = 4;
+      root.add(atmoSprite);
+      extraMesh = atmoSprite;
     }
-    const rx = Math.abs(k) * r;
-    // Close along terminator curve
-    const steps = 36;
-    for (let i = 0; i <= steps; i++) {
-      const t = (i / steps) * Math.PI - Math.PI * 0.5; // -pi/2 -> +pi/2
-      const y = cy + Math.sin(t) * r * (dir > 0 ? 1 : -1);
-      // Terminator x-offset: when k > 0 (crescent), shadow bulges into lit side
-      const x = cx + Math.cos(t) * rx * (k >= 0 ? dir : -dir);
-      ctx.lineTo(x, y);
-    }
-    ctx.closePath();
-    ctx.fill();
 
-    // Subtle limb darkening
-    const limb = ctx.createRadialGradient(cx, cy, r * 0.72, cx, cy, r);
-    limb.addColorStop(0, 'rgba(0,0,0,0)');
-    limb.addColorStop(1, 'rgba(10, 14, 24, 0.35)');
-    ctx.fillStyle = limb;
-    ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+    // Optical glare / solar corona sprite
+    const haloMat = new THREE.SpriteMaterial({
+      map: id === 'sun' ? this.coronaTex : this.haloTex,
+      color: BODY_COLORS[id],
+      transparent: true,
+      opacity: id === 'sun' ? 0.95 : 0.85,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const haloSprite = new THREE.Sprite(haloMat);
+    haloSprite.renderOrder = 4;
+    root.add(haloSprite);
 
-    ctx.restore();
-    this.moonTex.needsUpdate = true;
+    this.group.add(root);
+
+    return {
+      id,
+      root,
+      tiltGroup,
+      sphereMesh,
+      materials,
+      textures,
+      normalTextures,
+      haloSprite,
+      extraMesh,
+      siderealPeriodSec: SIDEREAL_PERIOD_SEC[id],
+      baseColorHex: BODY_COLORS[id],
+    };
   }
 
   public update(params: {
@@ -230,59 +257,109 @@ export class SolarSystemLayer {
     fovDeg: number;
     landscapeOn: boolean;
     nightMode: boolean;
+    planetScale?: number;
+    selectedId?: string | null;
+    simTimeMs: number;
   }): void {
+    const pScale = params.planetScale ?? 1.5;
+    const simSecSinceJ2000 = (params.simTimeMs - J2000_MS) / 1000;
+
     const R = 11100;
-    // Scale angular discs smoothly with FOV so zooming in reveals realistic Moon/planet size
-    const fovFactor = THREE.MathUtils.clamp(params.fovDeg / 60, 0.03, 1.4);
+    const fovFactor = THREE.MathUtils.clamp(params.fovDeg / 60, 0.015, 1.4);
+
+    // Update real 3D Sun directional light in horizontal frame
+    const sunBody = params.bodies.find((b) => b.id === 'sun');
+    if (sunBody) {
+      this.tmpSunHor.copy(sunBody.eqDir).applyMatrix4(params.skyMatrix).normalize();
+      this.sunLight.position.copy(this.tmpSunHor).multiplyScalar(30000);
+    }
 
     for (const body of params.bodies) {
-      const sprite = this.sprites.get(body.id);
-      if (!sprite) continue;
+      const unit = this.units.get(body.id);
+      if (!unit) continue;
 
-      // Transform equatorial direction to observer's Horizontal frame
       this.tmpVec.copy(body.eqDir).applyMatrix4(params.skyMatrix).normalize();
+      const isSelected = params.selectedId === body.id;
       const belowHorizon = params.landscapeOn && this.tmpVec.y < -0.025;
-      sprite.visible = !belowHorizon;
-      sprite.position.copy(this.tmpVec).multiplyScalar(R);
+      unit.root.visible = !belowHorizon || isSelected;
+      unit.root.position.copy(this.tmpVec).multiplyScalar(R);
 
-      if (body.id === 'moon') {
-        const key = Math.round(body.phaseFraction * 200) * (body.waxing ? 1 : -1);
-        if (key !== this.lastMoonPhaseKey) {
-          this.lastMoonPhaseKey = key;
-          this.drawMoonPhase(body.phaseFraction, body.waxing ?? true);
-        }
+      if (!unit.root.visible) continue;
+
+      // Render selected below-horizon planet cleanly over the dark ground so searching any planet always shows it
+      const targetOrder = belowHorizon && isSelected ? 9 : 4;
+      unit.sphereMesh.renderOrder = targetOrder;
+      unit.haloSprite.renderOrder = targetOrder;
+      if (unit.extraMesh) unit.extraMesh.renderOrder = targetOrder;
+      for (const m of unit.materials) {
+        m.depthTest = !(belowHorizon && isSelected);
+      }
+      if (unit.extraMesh instanceof THREE.Mesh) {
+        (unit.extraMesh.material as THREE.Material).depthTest = !(belowHorizon && isSelected);
       }
 
-      let baseScale = 340;
+      // Exact 1:1 physical angular radius on the R=11100 celestial sphere (scaled only by user's planetScale slider, default 1.0x)
+      const trueRadius = R * Math.tan(((body.angularDiamArcsec / 3600) * Math.PI) / 360);
+      const sphereRadius = Math.max(0.08, trueRadius * pScale);
+      let haloScale: number;
+      let haloOpacity: number;
+
       if (body.id === 'sun') {
-        baseScale = Math.max(920 * fovFactor, 380);
+        haloScale = sphereRadius * 5.2;
+        haloOpacity = 0.92;
       } else if (body.id === 'moon') {
-        // Real 0.52 deg angular diameter at R=11100 is ~100 world units; gently enlarged at wide FOV for visibility
-        const trueMoonDiameter = R * ((body.angularDiamArcsec / 3600) * (Math.PI / 180)) * 2.9;
-        baseScale = Math.max(trueMoonDiameter, 420 * fovFactor);
-      } else if (body.id === 'saturn' || body.id === 'jupiter') {
-        baseScale = Math.max(170, 320 * Math.pow(fovFactor, 0.72));
-      } else if (body.id === 'venus' || body.id === 'mars') {
-        baseScale = Math.max(135, 270 * Math.pow(fovFactor, 0.72));
+        haloScale = sphereRadius * 2.8;
+        haloOpacity = 0.18 + 0.24 * body.phaseFraction;
+        // Tidally lock near side of Moon toward observer at origin
+        unit.root.lookAt(0, 0, 0);
       } else {
-        baseScale = Math.max(115, 220 * Math.pow(fovFactor, 0.72));
+        // Star-like optical glare at wide FOV (scaled by apparent magnitude), fading smoothly away as you zoom in to telescope FOV
+        const magBrightness = THREE.MathUtils.clamp((4.5 - body.mag) / 9.0, 0.25, 1.0);
+        const widePinpoint = R * Math.tan(THREE.MathUtils.degToRad(params.fovDeg) * 0.5) * 0.032 * magBrightness;
+        haloScale = Math.max(sphereRadius * 2.6, widePinpoint);
+        haloOpacity = THREE.MathUtils.clamp((params.fovDeg - 0.18) / 2.5, 0.0, 0.92) * magBrightness;
       }
 
-      sprite.scale.set(baseScale, baseScale, 1);
+      unit.tiltGroup.scale.setScalar(sphereRadius);
+      if (unit.siderealPeriodSec !== 0) {
+        unit.sphereMesh.rotation.y =
+          ((simSecSinceJ2000 / unit.siderealPeriodSec) % 1) * Math.PI * 2;
+      }
 
-      const mat = sprite.material as THREE.SpriteMaterial;
-      mat.color.setHex(params.nightMode ? 0xff2b2b : 0xffffff);
+      unit.haloSprite.scale.set(haloScale, haloScale, 1);
+      const hMat = unit.haloSprite.material as THREE.SpriteMaterial;
+      hMat.opacity = haloOpacity;
+      hMat.color.setHex(params.nightMode ? 0xff2b2b : unit.baseColorHex);
+
+      // Night vision tint on 3D planet surfaces
+      const tint = params.nightMode ? 0xff3b3b : 0xffffff;
+      for (const m of unit.materials) {
+        m.color.setHex(tint);
+      }
+      if (unit.extraMesh && unit.extraMesh instanceof THREE.Mesh) {
+        const rm = unit.extraMesh.material as THREE.MeshStandardMaterial;
+        rm.color.setHex(tint);
+      }
     }
   }
 
   public dispose(): void {
-    for (const s of this.sprites.values()) {
-      const mat = s.material as THREE.SpriteMaterial;
-      if (mat.map && mat.map !== this.moonTex) {
-        mat.map.dispose();
+    this.sharedSphereGeo.dispose();
+    this.haloTex.dispose();
+    this.coronaTex.dispose();
+    this.saturnRingTex.dispose();
+    this.marsAtmoTex.dispose();
+    for (const unit of this.units.values()) {
+      for (const m of unit.materials) m.dispose();
+      for (const t of unit.textures) t?.dispose();
+      for (const nt of unit.normalTextures) nt?.dispose();
+      (unit.haloSprite.material as THREE.SpriteMaterial).dispose();
+      if (unit.extraMesh instanceof THREE.Mesh) {
+        unit.extraMesh.geometry.dispose();
+        (unit.extraMesh.material as THREE.Material).dispose();
+      } else if (unit.extraMesh instanceof THREE.Sprite) {
+        (unit.extraMesh.material as THREE.SpriteMaterial).dispose();
       }
-      mat.dispose();
     }
-    this.moonTex.dispose();
   }
 }

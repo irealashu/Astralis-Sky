@@ -15,10 +15,12 @@ import {
   updateEquatorialToHorizontalMatrix,
 } from '../astronomy/coordinates';
 import { computeSolarSystem, type SolarSystemBodyState } from '../astronomy/solarSystem';
+import { model3DToSelectedObject, STELLARIUM_3D_MODELS } from '../astronomy/spacecraftCatalog';
 import { dateToJD, getLSTHours } from '../astronomy/time';
 import type {
   ConstellationData,
   MessierDSO,
+  MeteorShowerRecord,
   NamedStar,
   SelectedObject,
   WorkerTierPayload,
@@ -28,8 +30,10 @@ import { CameraController, type CameraPointerClick } from './CameraController';
 import { ConstellationsLayer } from './Constellations';
 import { DeepSkyObjectsLayer } from './DeepSkyObjects';
 import { CelestialGrids } from './Grids';
-import { Landscape } from './Landscape';
+import { MeteorShowersLayer } from './MeteorShowers';
+import { MilkyWayLayer } from './MilkyWayLayer';
 import { SolarSystemLayer } from './SolarSystemMesh';
+import { SpacecraftLayer } from './SpacecraftLayer';
 import { StarField, type HRStarSample } from './StarField';
 
 export interface SceneSnapshotConfig {
@@ -39,9 +43,8 @@ export interface SceneSnapshotConfig {
   isPlaying: boolean;
   timeScale: number;
   showConstellations: boolean;
-  showConstellationArt: boolean;
   showAtmosphere: boolean;
-  showLandscape: boolean;
+  showMeteors: boolean;
   showAzimuthalGrid: boolean;
   showEquatorialGrid: boolean;
   showDSOs: boolean;
@@ -52,6 +55,11 @@ export interface SceneSnapshotConfig {
   maxDistLy: number;
   spectralMask: number;
   bloomIntensity: number;
+  starScale: number;
+  milkyWayIntensity: number;
+  constellationLineOpacity: number;
+  planetScale: number;
+  labelDensity: number;
   selectedObject: SelectedObject | null;
   tracking: boolean;
 }
@@ -83,11 +91,13 @@ export class StarScene {
   // Scene layers
   public readonly starField: StarField;
   private readonly atmosphere: Atmosphere;
-  private readonly landscape: Landscape;
+  private readonly milkyWay: MilkyWayLayer;
   private readonly grids: CelestialGrids;
   private readonly constellationsLayer: ConstellationsLayer;
   private readonly dsoLayer: DeepSkyObjectsLayer;
   private readonly solarLayer: SolarSystemLayer;
+  private readonly spacecraftLayer: SpacecraftLayer;
+  private readonly meteorLayer: MeteorShowersLayer;
 
   // Catalog metadata
   private namedStars: NamedStar[] = [];
@@ -112,6 +122,8 @@ export class StarScene {
   private lastFrameTs = 0;
   private elapsedSec = 0;
   private lastUiSyncTs = 0;
+  private trackingLocked = false;
+  private pendingTimeJump = false;
 
   // Reusable math scratch objects (zero GC per frame)
   private readonly skyMatrix = new THREE.Matrix4();
@@ -185,17 +197,20 @@ export class StarScene {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(62, width / height, 0.05, 80000);
 
-    // Instantiate procedural astronomical layers
+    // Instantiate astronomical layers (Stellarium-powered 3D planets, Milky Way, artwork, landscapes, meteors)
     this.atmosphere = new Atmosphere();
+    this.milkyWay = new MilkyWayLayer();
     this.starField = new StarField(this.pixelRatio);
     this.grids = new CelestialGrids();
     this.constellationsLayer = new ConstellationsLayer();
     this.dsoLayer = new DeepSkyObjectsLayer();
     this.solarLayer = new SolarSystemLayer();
-    this.landscape = new Landscape();
+    this.spacecraftLayer = new SpacecraftLayer();
+    this.meteorLayer = new MeteorShowersLayer();
 
     this.scene.add(
       this.atmosphere.mesh,
+      this.milkyWay.mesh,
       this.starField.points,
       this.grids.azimuthalGroup,
       this.grids.equatorialGroup,
@@ -203,7 +218,8 @@ export class StarScene {
       this.constellationsLayer.group,
       this.dsoLayer.group,
       this.solarLayer.group,
-      this.landscape.group
+      this.spacecraftLayer.group,
+      this.meteorLayer.group
     );
 
     this.controls = new CameraController(this.camera, this.renderer.domElement);
@@ -235,6 +251,7 @@ export class StarScene {
     namedStars?: NamedStar[];
     constellations?: ConstellationData[];
     dsos?: MessierDSO[];
+    meteorShowers?: MeteorShowerRecord[];
   }): void {
     if (data.namedStars) {
       this.namedStars = data.namedStars;
@@ -251,6 +268,9 @@ export class StarScene {
       this.dsos = data.dsos;
       this.dsoLayer.setData(data.dsos);
     }
+    if (data.meteorShowers) {
+      this.meteorLayer.setData(data.meteorShowers);
+    }
   }
 
   public uploadStarTier(payload: WorkerTierPayload): number {
@@ -258,14 +278,24 @@ export class StarScene {
   }
 
   public syncConfig(next: Partial<SceneSnapshotConfig>, resetSimTime = false): void {
+    const prevSelId = this.config.selectedObject?.id ?? null;
+    const prevTracking = this.config.tracking;
     Object.assign(this.config, next);
+    const nextSelId = this.config.selectedObject?.id ?? null;
+    if (!this.config.tracking || nextSelId !== prevSelId) {
+      this.trackingLocked = false;
+    } else if (!prevTracking && this.config.tracking) {
+      this.trackingLocked = false;
+    }
     if (resetSimTime && typeof next.simTimeMs === 'number') {
       this.simTimeMs = next.simTimeMs;
+      this.pendingTimeJump = true;
     }
   }
 
   /** Smoothly slew camera to any selected celestial object. */
   public focusObject(obj: SelectedObject): void {
+    this.trackingLocked = false;
     let ra = obj.raHours;
     let dec = obj.decDeg;
     if (obj.kind === 'sun' || obj.kind === 'moon' || obj.kind === 'planet') {
@@ -277,8 +307,20 @@ export class StarScene {
     }
     const jd = dateToJD(new Date(this.simTimeMs));
     const lst = getLSTHours(jd, this.config.lng);
-    const hor = eqToHor(ra, dec, this.config.lat, lst, true);
-    const targetFov = obj.kind === 'moon' ? 6 : obj.kind === 'planet' ? 14 : obj.kind === 'dso' ? 16 : 32;
+    const hor = eqToHor(ra, dec, this.config.lat, lst, false);
+    let targetFov = 28;
+    if (obj.kind === 'sun' || obj.kind === 'moon') {
+      targetFov = 2.2;
+    } else if (obj.kind === 'planet') {
+      // Slew to realistic telescope magnification matching each planet's true angular diameter
+      if (obj.id === 'jupiter' || obj.id === 'saturn') targetFov = 0.08;
+      else if (obj.id === 'venus' || obj.id === 'mars') targetFov = 0.06;
+      else targetFov = 0.04;
+    } else if (obj.kind === 'model3d') {
+      targetFov = obj.id === 'iss' ? 0.12 : 0.06;
+    } else if (obj.kind === 'dso') {
+      targetFov = 10;
+    }
     this.controls.slewPlanetariumTo(hor.azDeg, hor.altDeg, Math.min(this.controls.currentFov, targetFov));
   }
 
@@ -374,7 +416,7 @@ export class StarScene {
       this.sunHorDir.copy(sun.eqDir).applyMatrix4(this.skyMatrix).normalize();
     }
 
-    // Continuous smooth target tracking
+    // Continuous rock-solid target tracking (smooth initial fly-to, then zero-lag lock across date steps & time warps)
     if (this.config.tracking && this.config.selectedObject) {
       const sel = this.config.selectedObject;
       let ra = sel.raHours;
@@ -386,9 +428,18 @@ export class StarScene {
           dec = liveBody.decDeg;
         }
       }
-      const hor = eqToHor(ra, dec, this.config.lat, lst, true);
-      this.controls.slewPlanetariumTo(hor.azDeg, hor.altDeg);
+      const hor = eqToHor(ra, dec, this.config.lat, lst, false);
+      if (this.trackingLocked || this.pendingTimeJump || Math.abs(this.config.timeScale) > 10) {
+        this.controls.snapPlanetariumTo(hor.azDeg, hor.altDeg);
+        this.trackingLocked = true;
+      } else {
+        this.controls.slewPlanetariumTo(hor.azDeg, hor.altDeg);
+        if (this.controls.isNearTarget(0.25)) {
+          this.trackingLocked = true;
+        }
+      }
     }
+    this.pendingTimeJump = false;
 
     // Smooth camera update
     this.controls.update(dt);
@@ -406,9 +457,10 @@ export class StarScene {
     su.uSpectralMask.value = this.config.spectralMask;
     su.uSunAltitude.value = sunAltDeg;
     su.uAtmosphereOn.value = this.config.showAtmosphere ? 1.0 : 0.0;
-    su.uLandscapeOn.value = this.config.showLandscape ? 1.0 : 0.0;
+    su.uLandscapeOn.value = 0.0;
     su.uTime.value = this.elapsedSec;
     su.uBloomIntensity.value = this.config.bloomIntensity;
+    su.uStarScale.value = this.config.starScale;
     su.uNightMode.value = this.config.nightMode ? 1.0 : 0.0;
 
     // Update auxiliary layers
@@ -421,11 +473,13 @@ export class StarScene {
       nightMode: this.config.nightMode,
     });
 
-    this.landscape.update({
-      visible: this.config.showLandscape,
+    this.milkyWay.update({
+      skyMatrix: this.skyMatrix,
       sunAltDeg,
       atmosphereOn: this.config.showAtmosphere,
+      bortleFactor,
       nightMode: this.config.nightMode,
+      intensity: this.config.milkyWayIntensity,
     });
 
     this.grids.update({
@@ -437,11 +491,11 @@ export class StarScene {
 
     this.constellationsLayer.update({
       showLines: this.config.showConstellations,
-      showArt: this.config.showConstellationArt,
       skyMatrix: this.skyMatrix,
       nightMode: this.config.nightMode,
       sunAltDeg,
       atmosphereOn: this.config.showAtmosphere,
+      lineOpacity: this.config.constellationLineOpacity,
     });
 
     this.dsoLayer.update({
@@ -457,7 +511,30 @@ export class StarScene {
       bodies: this.latestSolarBodies,
       skyMatrix: this.skyMatrix,
       fovDeg: this.controls.currentFov,
-      landscapeOn: this.config.showLandscape,
+      landscapeOn: false,
+      nightMode: this.config.nightMode,
+      planetScale: this.config.planetScale,
+      selectedId: this.config.selectedObject?.id ?? null,
+      simTimeMs: this.simTimeMs,
+    });
+
+    this.spacecraftLayer.update({
+      skyMatrix: this.skyMatrix,
+      fovDeg: this.controls.currentFov,
+      landscapeOn: false,
+      nightMode: this.config.nightMode,
+      selectedId: this.config.selectedObject?.id ?? null,
+      simTimeMs: this.simTimeMs,
+    });
+
+    this.meteorLayer.update({
+      visible: this.config.showMeteors,
+      isPlaying: this.config.isPlaying,
+      dt,
+      simDate,
+      skyMatrix: this.skyMatrix,
+      sunAltDeg,
+      atmosphereOn: this.config.showAtmosphere,
       nightMode: this.config.nightMode,
     });
 
@@ -578,7 +655,6 @@ export class StarScene {
     const solarR = 11100;
     for (const b of this.latestSolarBodies) {
       this.tmpVec.copy(b.eqDir).applyMatrix4(this.skyMatrix).normalize().multiplyScalar(solarR);
-      if (this.config.showLandscape && this.tmpVec.y < -180) continue;
       const pt = projectWorld(this.tmpVec);
       if (pt && tryPlace(pt.x + 13, pt.y, ctx.measureText(b.name).width, 13, false)) {
         ctx.fillStyle = night ? '#f87171' : b.id === 'sun' ? '#fef08a' : '#f8fafc';
@@ -586,9 +662,28 @@ export class StarScene {
       }
     }
 
-    // 3. Bright Named Stars (strictly collision-checked, progressive density on zoom)
-    if (dayFade > 0.14) {
-      const labelMagThreshold = fov > 52 ? 1.15 : fov > 26 ? 2.2 : fov > 10 ? 3.5 : 5.5;
+    // 2b. Spacecraft & 3D Minor Bodies labels (ISS, JWST, Hubble, Pluto, etc.)
+    if (this.config.labelDensity > 0.05) {
+      ctx.font = '600 10.5px "JetBrains Mono", monospace';
+      ctx.textAlign = 'left';
+      for (const m of STELLARIUM_3D_MODELS) {
+        if (m.category !== 'spacecraft' && fov > 35 && this.config.selectedObject?.id !== m.id) continue;
+        eqDistToCartesian(m.raHours, m.decDeg, 11050, this.tmpVec);
+        this.tmpVec.applyMatrix4(this.skyMatrix);
+        const pt = projectWorld(this.tmpVec);
+        const shortLabel = m.id === 'iss' ? 'ISS' : m.id === 'jwst' ? 'JWST' : m.id === 'hst' ? 'Hubble' : m.name;
+        if (pt && tryPlace(pt.x + 14, pt.y, ctx.measureText(shortLabel).width, 13, false)) {
+          ctx.fillStyle = night ? '#f87171' : '#7dd3fc';
+          ctx.fillText(shortLabel, pt.x + 14, pt.y);
+        }
+      }
+    }
+
+    // 3. Bright Named Stars (strictly collision-checked, progressive density on zoom + user labelDensity)
+    const lblDensity = this.config.labelDensity;
+    if (dayFade > 0.14 && lblDensity > 0.05) {
+      const baseMag = fov > 52 ? 1.15 : fov > 26 ? 2.2 : fov > 10 ? 3.5 : 5.5;
+      const labelMagThreshold = baseMag + (lblDensity - 1.0) * 2.2;
       ctx.font = '500 10.5px "Plus Jakarta Sans", sans-serif';
       ctx.textAlign = 'left';
       ctx.fillStyle = night
@@ -600,7 +695,6 @@ export class StarScene {
         if (s.mag > labelMagThreshold) continue;
         eqDistToCartesian(s.ra, s.dec, R, this.tmpVec);
         this.tmpVec.applyMatrix4(this.skyMatrix);
-        if (this.config.showLandscape && this.tmpVec.y < 120) continue;
         const pt = projectWorld(this.tmpVec);
         if (pt && tryPlace(pt.x + 8, pt.y - 3, ctx.measureText(s.name).width, 12, false)) {
           ctx.fillText(s.name, pt.x + 8, pt.y - 3);
@@ -609,7 +703,7 @@ export class StarScene {
     }
 
     // 4. Constellation names (subtle, well-spaced, never colliding)
-    if (this.config.showConstellations && dayFade > 0.18 && fov > 10) {
+    if (this.config.showConstellations && dayFade > 0.18 && fov > 10 && lblDensity > 0.05) {
       ctx.font = '500 9.5px "Plus Jakarta Sans", sans-serif';
       ctx.fillStyle = night
         ? `rgba(239, 68, 68, ${0.38 * dayFade})`
@@ -620,7 +714,6 @@ export class StarScene {
       for (const c of this.constellations) {
         eqDistToCartesian(c.ra, c.dec, R, this.tmpVec);
         this.tmpVec.applyMatrix4(this.skyMatrix);
-        if (this.config.showLandscape && this.tmpVec.y < 420) continue;
         const pt = projectWorld(this.tmpVec);
         const label = c.name.toUpperCase();
         if (pt && tryPlace(pt.x, pt.y, ctx.measureText(label).width + 14, 14, true)) {
@@ -629,9 +722,9 @@ export class StarScene {
       }
     }
 
-    // 5. Messier DSO labels (only when user toggles Deep Sky Objects ON)
-    if (this.config.showDSOs && dayFade > 0.18) {
-      const dsoMagCutoff = fov > 50 ? 5.2 : fov > 22 ? 7.5 : 11.0;
+    // 5. Messier & NGC DSO labels (only when user toggles Deep Sky Objects ON)
+    if (this.config.showDSOs && dayFade > 0.18 && lblDensity > 0.05) {
+      const dsoMagCutoff = (fov > 50 ? 5.2 : fov > 22 ? 7.5 : 11.0) + (lblDensity - 1.0) * 2.5;
       ctx.font = '500 10px "JetBrains Mono", monospace';
       ctx.textAlign = 'left';
       ctx.fillStyle = night
@@ -643,7 +736,6 @@ export class StarScene {
         if (d.mag > dsoMagCutoff) continue;
         eqDistToCartesian(d.ra, d.dec, R, this.tmpVec);
         this.tmpVec.applyMatrix4(this.skyMatrix);
-        if (this.config.showLandscape && this.tmpVec.y < 100) continue;
         const pt = projectWorld(this.tmpVec);
         const label = `${d.id} ${d.name}`;
         if (pt && tryPlace(pt.x + 11, pt.y, ctx.measureText(label).width, 12, false)) {
@@ -660,12 +752,6 @@ export class StarScene {
     this.ndcVec.set(click.ndcX, click.ndcY);
     this.raycaster.setFromCamera(this.ndcVec, this.camera);
     const ray = this.raycaster.ray;
-
-    // Prevent clicking the dark ground silhouette from picking hidden underground stars
-    if (this.config.showLandscape && ray.direction.y < -0.01) {
-      this.callbacks.onSelectObject(null);
-      return;
-    }
 
     const fovRad = THREE.MathUtils.degToRad(this.controls.currentFov);
     const maxAngle = THREE.MathUtils.clamp(fovRad * 0.036, 0.004, 0.045);
@@ -708,6 +794,22 @@ export class StarScene {
       return;
     }
 
+    // 1b. Spacecraft & 3D Minor Bodies (ISS, JWST, Hubble, Pluto, Ceres, etc.)
+    let bestModel = null as (typeof STELLARIUM_3D_MODELS)[number] | null;
+    let bestModelAng = maxAngle * 1.4;
+    for (const m of STELLARIUM_3D_MODELS) {
+      eqDistToCartesian(m.raHours, m.decDeg, 1.0, this.tmpVec2);
+      const ang = Math.acos(THREE.MathUtils.clamp(eqDir.dot(this.tmpVec2), -1, 1));
+      if (ang < bestModelAng) {
+        bestModelAng = ang;
+        bestModel = m;
+      }
+    }
+    if (bestModel) {
+      this.callbacks.onSelectObject(model3DToSelectedObject(bestModel));
+      return;
+    }
+
     // 2. Messier DSOs (if visible)
     if (this.config.showDSOs) {
       let bestDso: MessierDSO | null = null;
@@ -733,6 +835,7 @@ export class StarScene {
           appMag: bestDso.mag,
           dsoType: bestDso.type,
           sizeArcmin: bestDso.sizeArcmin,
+          dsoImage: bestDso.image,
           x: bestDso.x,
           y: bestDso.y,
           z: bestDso.z,
@@ -851,11 +954,13 @@ export class StarScene {
     this.controls.dispose();
     this.starField.dispose();
     this.atmosphere.dispose();
-    this.landscape.dispose();
+    this.milkyWay.dispose();
     this.grids.dispose();
     this.constellationsLayer.dispose();
     this.dsoLayer.dispose();
     this.solarLayer.dispose();
+    this.spacecraftLayer.dispose();
+    this.meteorLayer.dispose();
     this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLost);
     this.renderer.domElement.removeEventListener('webglcontextrestored', this.onContextRestored);
     this.renderer.dispose();

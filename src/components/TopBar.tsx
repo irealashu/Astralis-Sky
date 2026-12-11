@@ -7,6 +7,7 @@
  */
 import React, { useMemo, useRef, useState, useEffect } from 'react';
 import { Search, SlidersHorizontal, Info, X, Sparkles } from 'lucide-react';
+import { model3DToSelectedObject, STELLARIUM_3D_MODELS } from '../astronomy/spacecraftCatalog';
 import { useSkyStore } from '../store/useSkyStore';
 import type { SelectedObject } from '../types/catalog';
 
@@ -23,12 +24,14 @@ interface SearchHit {
 }
 
 const BOOKMARK_KEYS = [
-  { label: 'Sirius', query: 'Sirius' },
-  { label: 'Polaris', query: 'Polaris' },
-  { label: 'Betelgeuse', query: 'Betelgeuse' },
-  { label: 'Proxima Centauri', query: 'Proxima Centauri' },
+  { label: 'Saturn (3D Rings)', query: 'Saturn' },
+  { label: 'Jupiter (3D)', query: 'Jupiter' },
+  { label: 'Moon (3D Phase)', query: 'Moon' },
+  { label: 'JWST (3D Model)', query: 'James Webb Space Telescope' },
+  { label: 'ISS (3D Model)', query: 'ISS (International Space Station)' },
+  { label: 'Pluto (3D Model)', query: 'Pluto' },
   { label: 'M31 Andromeda', query: 'M31' },
-  { label: 'M42 Orion Nebula', query: 'M42' },
+  { label: 'M57 Ring Nebula', query: 'M57' },
 ];
 
 export const TopBar: React.FC<TopBarProps> = ({ onSelectAndFocus }) => {
@@ -115,6 +118,20 @@ export const TopBar: React.FC<TopBarProps> = ({ onSelectAndFocus }) => {
       }
     }
 
+    for (const m of STELLARIUM_3D_MODELS) {
+      const sc = Math.min(matchScore(m.name), matchScore(m.id), matchScore(m.subtitle));
+      if (sc < 99) {
+        hits.push({
+          score: sc - 0.3,
+          id: `glb-${m.id}`,
+          title: m.name,
+          meta: m.subtitle,
+          tag: '3D GLB',
+          selection: model3DToSelectedObject(m),
+        });
+      }
+    }
+
     for (const s of namedStars) {
       const sc = Math.min(
         matchScore(s.name),
@@ -163,7 +180,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onSelectAndFocus }) => {
           id: `dso-${d.id}`,
           title: `${d.id} · ${d.name}`,
           meta: `${d.type} · mag ${d.mag.toFixed(1)} · ${d.con}`,
-          tag: 'Messier',
+          tag: d.id.startsWith('M') ? 'Messier' : 'DSO',
           selection: {
             kind: 'dso',
             id: d.id,
@@ -176,6 +193,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onSelectAndFocus }) => {
             appMag: d.mag,
             dsoType: d.type,
             sizeArcmin: d.sizeArcmin,
+            dsoImage: d.image,
             x: d.x,
             y: d.y,
             z: d.z,
@@ -214,6 +232,36 @@ export const TopBar: React.FC<TopBarProps> = ({ onSelectAndFocus }) => {
 
   const jumpToBookmark = (term: string) => {
     const q = term.toLowerCase();
+    const sol = solarBodies.find((b) => b.name.toLowerCase() === q);
+    if (sol) {
+      onSelectAndFocus({
+        kind: sol.id === 'sun' ? 'sun' : sol.id === 'moon' ? 'moon' : 'planet',
+        id: sol.id,
+        name: sol.name,
+        subtitle: sol.phaseName ?? `Solar System Planet · ${sol.moonsCount} known moons`,
+        raHours: sol.raHours,
+        decDeg: sol.decDeg,
+        distAu: sol.distAu,
+        distKm: sol.distKm,
+        appMag: sol.mag,
+        angularDiamArcsec: sol.angularDiamArcsec,
+        phaseFraction: sol.phaseFraction,
+        phaseName: sol.phaseName,
+        moonsCount: sol.moonsCount,
+        colorHex: sol.color,
+        notes: sol.notes,
+      });
+      setFocused(false);
+      setQuery('');
+      return;
+    }
+    const model = STELLARIUM_3D_MODELS.find((m) => m.name.toLowerCase() === q || m.id.toLowerCase() === q);
+    if (model) {
+      onSelectAndFocus(model3DToSelectedObject(model));
+      setFocused(false);
+      setQuery('');
+      return;
+    }
     const star = namedStars.find((s) => s.name.toLowerCase() === q);
     if (star) {
       onSelectAndFocus(
@@ -259,6 +307,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onSelectAndFocus }) => {
           appMag: dso.mag,
           dsoType: dso.type,
           sizeArcmin: dso.sizeArcmin,
+          dsoImage: dso.image,
           x: dso.x,
           y: dso.y,
           z: dso.z,
@@ -339,7 +388,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onSelectAndFocus }) => {
                 handleChoose(results[activeIdx]);
               }
             }}
-            placeholder="Search stars, planets, Messier, constellations…"
+            placeholder="Search stars, planets, 3D models (JWST, ISS, Pluto), DSOs…"
             className="w-full bg-transparent text-xs text-slate-100 placeholder-slate-400/80 focus:outline-none"
           />
           {query ? (

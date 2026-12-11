@@ -36,21 +36,25 @@ export interface SkyState {
 
   // Layer toggles
   showConstellations: boolean;
-  showConstellationArt: boolean;
   showAtmosphere: boolean;
-  showLandscape: boolean;
+  showMeteors: boolean;
   showAzimuthalGrid: boolean;
   showEquatorialGrid: boolean;
   showDSOs: boolean;
   nightMode: boolean;
 
-  // Scientific filters
+  // Scientific & Stellarium-style display controls
   magLimit: number;
   bortleScale: number;
   minDistLy: number;
   maxDistLy: number;
   spectralMask: number;
   bloomIntensity: number;
+  starScale: number;
+  milkyWayIntensity: number;
+  constellationLineOpacity: number;
+  planetScale: number;
+  labelDensity: number;
 
   // Selection & tracking
   selectedObject: SelectedObject | null;
@@ -88,9 +92,8 @@ export interface SkyState {
   toggleLayer: (
     key:
       | 'showConstellations'
-      | 'showConstellationArt'
       | 'showAtmosphere'
-      | 'showLandscape'
+      | 'showMeteors'
       | 'showAzimuthalGrid'
       | 'showEquatorialGrid'
       | 'showDSOs'
@@ -105,6 +108,11 @@ export interface SkyState {
       maxDistLy: number;
       spectralMask: number;
       bloomIntensity: number;
+      starScale: number;
+      milkyWayIntensity: number;
+      constellationLineOpacity: number;
+      planetScale: number;
+      labelDensity: number;
     }>
   ) => void;
   toggleSpectralClass: (idx: number) => void;
@@ -151,8 +159,8 @@ function readInitialUrlParams(): {
   initialObjQuery: string | null;
 } {
   const defaults = {
-    lat: 19.8207,
-    lng: -155.4681,
+    lat: 28.6139,
+    lng: 77.209,
     simTimeMs: Date.now(),
     fovDeg: 62,
     initialObjQuery: null as string | null,
@@ -172,7 +180,7 @@ function readInitialUrlParams(): {
   }
 
   const fov = parseFloat(params.get('fov') ?? '');
-  if (!Number.isNaN(fov) && fov >= 0.5 && fov <= 100) defaults.fovDeg = fov;
+  if (!Number.isNaN(fov) && fov >= 0.02 && fov <= 100) defaults.fovDeg = fov;
 
   const obj = params.get('obj');
   if (obj) defaults.initialObjQuery = obj;
@@ -205,7 +213,7 @@ function scheduleUrlSync(state: SkyState): void {
 }
 
 const isDefaultSite =
-  INITIAL_URL_STATE.lat === 19.8207 && INITIAL_URL_STATE.lng === -155.4681;
+  INITIAL_URL_STATE.lat === 28.6139 && INITIAL_URL_STATE.lng === 77.209;
 
 export const useSkyStore = create<SkyState>((set, get) => ({
   fovDeg: INITIAL_URL_STATE.fovDeg,
@@ -213,12 +221,12 @@ export const useSkyStore = create<SkyState>((set, get) => ({
   viewAltDeg: 26,
 
   observer: {
-    name: isDefaultSite ? 'Mauna Kea Observatory' : 'Custom Coordinates',
-    country: isDefaultSite ? 'United States' : '',
+    name: isDefaultSite ? 'Delhi, India' : 'Custom Coordinates',
+    country: isDefaultSite ? 'India' : '',
     lat: INITIAL_URL_STATE.lat,
     lng: INITIAL_URL_STATE.lng,
     tz: isDefaultSite
-      ? 'Pacific/Honolulu'
+      ? 'Asia/Kolkata'
       : Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
   },
   simTimeMs: INITIAL_URL_STATE.simTimeMs,
@@ -228,20 +236,24 @@ export const useSkyStore = create<SkyState>((set, get) => ({
   sunAltDeg: -20,
 
   showConstellations: true,
-  showConstellationArt: false,
   showAtmosphere: true,
-  showLandscape: true,
+  showMeteors: true,
   showAzimuthalGrid: false,
   showEquatorialGrid: false,
   showDSOs: false,
   nightMode: false,
 
-  magLimit: 6.5,
-  bortleScale: 4,
+  magLimit: 8.2,
+  bortleScale: 2,
   minDistLy: 0,
   maxDistLy: 16000,
   spectralMask: 127,
-  bloomIntensity: 0.72,
+  bloomIntensity: 0.85,
+  starScale: 1.25,
+  milkyWayIntensity: 1.0,
+  constellationLineOpacity: 0.42,
+  planetScale: 1.0,
+  labelDensity: 1.0,
 
   selectedObject: null,
   tracking: false,

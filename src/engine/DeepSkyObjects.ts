@@ -105,6 +105,8 @@ function createDsoTexture(kind: DsoGlyphKind): THREE.CanvasTexture {
 export class DeepSkyObjectsLayer {
   public readonly group: THREE.Group;
   private readonly textures: Record<DsoGlyphKind, THREE.CanvasTexture>;
+  private readonly extraTextures: THREE.Texture[] = [];
+  private readonly loader = new THREE.TextureLoader();
   private readonly sprites: Array<{ sprite: THREE.Sprite; dso: MessierDSO; baseSize: number }> = [];
 
   constructor() {
@@ -124,16 +126,25 @@ export class DeepSkyObjectsLayer {
       s.sprite.material.dispose();
     }
     this.sprites.length = 0;
+    for (const t of this.extraTextures) t.dispose();
+    this.extraTextures.length = 0;
 
     const R = 11400;
     const tmp = new THREE.Vector3();
 
     for (const dso of dsos) {
       const kind = classifyDso(dso.type);
+      let map: THREE.Texture = this.textures[kind];
+      if (dso.image) {
+        const imgTex = this.loader.load(dso.image);
+        imgTex.colorSpace = THREE.SRGBColorSpace;
+        this.extraTextures.push(imgTex);
+        map = imgTex;
+      }
       const mat = new THREE.SpriteMaterial({
-        map: this.textures[kind],
+        map,
         transparent: true,
-        opacity: 0.72,
+        opacity: dso.image ? 0.92 : 0.72,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       });
@@ -187,6 +198,8 @@ export class DeepSkyObjectsLayer {
       s.sprite.material.dispose();
     }
     this.sprites.length = 0;
+    for (const t of this.extraTextures) t.dispose();
+    this.extraTextures.length = 0;
     Object.values(this.textures).forEach((t) => t.dispose());
   }
 }

@@ -31,6 +31,37 @@ export interface ConstellationData {
   artLoops?: number[][][];
 }
 
+export interface ConstellationArtAnchor {
+  px: number;
+  py: number;
+  hip: number;
+  raHours: number;
+  decDeg: number;
+}
+
+export interface ConstellationArtEntry {
+  iau: string;
+  name: string;
+  english: string;
+  image: string;
+  width: number;
+  height: number;
+  anchors: ConstellationArtAnchor[];
+}
+
+export interface MeteorShowerRecord {
+  code: string;
+  name: string;
+  start: string; // MM-DD
+  peak: string;  // MM-DD
+  finish: string; // MM-DD
+  raHours: number;
+  decDeg: number;
+  zhr: number;
+  speedKms: number;
+  parent: string;
+}
+
 export interface MessierDSO {
   id: string;
   ngc: string;
@@ -46,6 +77,7 @@ export interface MessierDSO {
   y: number;
   z: number;
   notes?: string;
+  image?: string;
 }
 
 export interface CityRecord {
@@ -73,7 +105,7 @@ export interface CatalogManifest {
 }
 
 export interface SelectedObject {
-  kind: 'star' | 'planet' | 'sun' | 'moon' | 'dso';
+  kind: 'star' | 'planet' | 'sun' | 'moon' | 'dso' | 'model3d';
   id: string;
   name: string;
   subtitle?: string;
@@ -99,6 +131,8 @@ export interface SelectedObject {
   phaseName?: string;
   moonsCount?: number;
   notes?: string;
+  glbUrl?: string;
+  dsoImage?: string;
   x?: number;
   y?: number;
   z?: number;

@@ -19,6 +19,7 @@ uniform float uAtmosphereOn;
 uniform float uLandscapeOn;
 uniform float uTime;
 uniform float uBloomIntensity;
+uniform float uStarScale;
 
 varying vec3 vColor;
 varying float vAlpha;
@@ -84,15 +85,15 @@ void main() {
   vec4 mvPos = modelViewMatrix * vec4(worldPos, 1.0);
   gl_Position = projectionMatrix * mvPos;
 
-  // Crisp optical Airy size from apparent magnitude (pinpoint stars, never bloated snow)
-  float fovScale = pow(60.0 / max(uFov, 0.6), 0.20);
-  float rawSize = pow(10.0, -0.145 * (aAppMag - 3.6)) * 3.1 * fovScale * (0.68 + 0.32 * uBloomIntensity);
-  float ptSize = clamp(rawSize * uPixelRatio, 1.15 * uPixelRatio, 34.0 * uPixelRatio);
+  // Crisp optical Airy size from apparent magnitude, scaled by user-adjustable Star Size
+  float fovScale = pow(60.0 / max(uFov, 0.6), 0.22);
+  float rawSize = pow(10.0, -0.142 * (aAppMag - 4.0)) * 3.3 * uStarScale * fovScale * (0.68 + 0.32 * uBloomIntensity);
+  float ptSize = clamp(rawSize * uPixelRatio, 1.2 * uPixelRatio, 46.0 * uPixelRatio);
 
   gl_PointSize = ptSize;
 
-  // Realistic photometric flux falloff so faint stars remain delicate pinpoints
-  float fluxAlpha = clamp(pow(10.0, -0.26 * (aAppMag - 4.2)), 0.028, 1.0);
+  // Realistic photometric flux falloff so faint stars remain crisp and visible at higher mag limits
+  float fluxAlpha = clamp(pow(10.0, -0.23 * (aAppMag - 4.8)) * (0.85 + 0.15 * uStarScale), 0.045, 1.0);
   vAlpha = fluxAlpha * skyWash * horizonFade;
   vBright = clamp((2.2 - aAppMag) / 4.2, 0.0, 1.0);
   vColor = aColor;

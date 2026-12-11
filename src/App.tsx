@@ -22,6 +22,7 @@ import type {
   CityRecord,
   ConstellationData,
   MessierDSO,
+  MeteorShowerRecord,
   NamedStar,
   SelectedObject,
   StarWorkerMessage,
@@ -47,9 +48,8 @@ export const App: React.FC = () => {
         isPlaying: st.isPlaying,
         timeScale: st.timeScale,
         showConstellations: st.showConstellations,
-        showConstellationArt: st.showConstellationArt,
         showAtmosphere: st.showAtmosphere,
-        showLandscape: st.showLandscape,
+        showMeteors: st.showMeteors,
         showAzimuthalGrid: st.showAzimuthalGrid,
         showEquatorialGrid: st.showEquatorialGrid,
         showDSOs: st.showDSOs,
@@ -60,6 +60,11 @@ export const App: React.FC = () => {
         maxDistLy: st.maxDistLy,
         spectralMask: st.spectralMask,
         bloomIntensity: st.bloomIntensity,
+        starScale: st.starScale,
+        milkyWayIntensity: st.milkyWayIntensity,
+        constellationLineOpacity: st.constellationLineOpacity,
+        planetScale: st.planetScale,
+        labelDensity: st.labelDensity,
         selectedObject: st.selectedObject,
         tracking: st.tracking,
       },
@@ -81,11 +86,12 @@ export const App: React.FC = () => {
       fetch('./data/constellations.json').then((r) => (r.ok ? r.json() : [])),
       fetch('./data/dso_messier.json').then((r) => (r.ok ? r.json() : [])),
       fetch('./data/cities.json').then((r) => (r.ok ? r.json() : [])),
+      fetch('./data/meteor_showers.json').then((r) => (r.ok ? r.json() : [])),
     ])
-      .then(([namedStars, constellations, dsos, cities]: [NamedStar[], ConstellationData[], MessierDSO[], CityRecord[]]) => {
+      .then(([namedStars, constellations, dsos, cities, meteorShowers]: [NamedStar[], ConstellationData[], MessierDSO[], CityRecord[], MeteorShowerRecord[]]) => {
         if (cancelled) return;
         useSkyStore.getState().setCatalogs({ namedStars, constellations, dsos, cities });
-        scene.setCatalogData({ namedStars, constellations, dsos });
+        scene.setCatalogData({ namedStars, constellations, dsos, meteorShowers });
 
         // Honor initial ?obj= URL query parameter if provided
         const initObj = INITIAL_URL_STATE.initialObjQuery;
@@ -206,9 +212,8 @@ export const App: React.FC = () => {
           isPlaying: state.isPlaying,
           timeScale: state.timeScale,
           showConstellations: state.showConstellations,
-          showConstellationArt: state.showConstellationArt,
           showAtmosphere: state.showAtmosphere,
-          showLandscape: state.showLandscape,
+          showMeteors: state.showMeteors,
           showAzimuthalGrid: state.showAzimuthalGrid,
           showEquatorialGrid: state.showEquatorialGrid,
           showDSOs: state.showDSOs,
@@ -219,6 +224,11 @@ export const App: React.FC = () => {
           maxDistLy: state.maxDistLy,
           spectralMask: state.spectralMask,
           bloomIntensity: state.bloomIntensity,
+          starScale: state.starScale,
+          milkyWayIntensity: state.milkyWayIntensity,
+          constellationLineOpacity: state.constellationLineOpacity,
+          planetScale: state.planetScale,
+          labelDensity: state.labelDensity,
           selectedObject: state.selectedObject,
           tracking: state.tracking,
         },

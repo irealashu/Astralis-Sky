@@ -7,9 +7,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Sparkles,
-  Shapes,
   CloudSun,
-  Mountain,
   Compass,
   Globe2,
   CircleDot,
@@ -39,9 +37,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({ onZoomStep }) => {
   const catalogComplete = useSkyStore((s) => s.catalogComplete);
 
   const showConstellations = useSkyStore((s) => s.showConstellations);
-  const showConstellationArt = useSkyStore((s) => s.showConstellationArt);
   const showAtmosphere = useSkyStore((s) => s.showAtmosphere);
-  const showLandscape = useSkyStore((s) => s.showLandscape);
   const showAzimuthalGrid = useSkyStore((s) => s.showAzimuthalGrid);
   const showEquatorialGrid = useSkyStore((s) => s.showEquatorialGrid);
   const showDSOs = useSkyStore((s) => s.showDSOs);
@@ -100,25 +96,11 @@ export const BottomDock: React.FC<BottomDockProps> = ({ onZoomStep }) => {
       onClick: () => toggleLayer('showConstellations'),
     },
     {
-      key: 'art',
-      label: 'Geometric Art',
-      active: showConstellationArt,
-      icon: Shapes,
-      onClick: () => toggleLayer('showConstellationArt'),
-    },
-    {
       key: 'atmosphere',
       label: 'Atmosphere',
       active: showAtmosphere,
       icon: CloudSun,
       onClick: () => toggleLayer('showAtmosphere'),
-    },
-    {
-      key: 'landscape',
-      label: 'Horizon Silhouette',
-      active: showLandscape,
-      icon: Mountain,
-      onClick: () => toggleLayer('showLandscape'),
     },
     {
       key: 'azgrid',
@@ -175,7 +157,12 @@ export const BottomDock: React.FC<BottomDockProps> = ({ onZoomStep }) => {
           <div className="text-[11px] font-mono tabular-nums text-slate-400/90 pl-5 flex items-center gap-2 whitespace-nowrap">
             <span className="hidden sm:inline">{latLabel} {lngLabel}</span>
             <span className="hidden sm:inline text-slate-600">·</span>
-            <span>FOV {fovDeg.toFixed(fovDeg < 5 ? 1 : 0)}°</span>
+            <span>
+              FOV{' '}
+              {fovDeg < 1
+                ? `${(fovDeg * 60).toFixed(1)}′`
+                : `${fovDeg.toFixed(fovDeg < 5 ? 1 : 0)}°`}
+            </span>
           </div>
         </div>
 
