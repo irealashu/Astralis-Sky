@@ -7,7 +7,7 @@
  */
 import React, { useMemo, useRef, useState, useEffect } from 'react';
 import { Search, SlidersHorizontal, Info, X, Sparkles } from 'lucide-react';
-import { model3DToSelectedObject, STELLARIUM_3D_MODELS } from '../astronomy/spacecraftCatalog';
+import { model3DToSelectedObject, SPACECRAFT_3D_MODELS } from '../astronomy/spacecraftCatalog';
 import { useSkyStore } from '../store/useSkyStore';
 import type { SelectedObject } from '../types/catalog';
 
@@ -118,7 +118,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onSelectAndFocus }) => {
       }
     }
 
-    for (const m of STELLARIUM_3D_MODELS) {
+    for (const m of SPACECRAFT_3D_MODELS) {
       const sc = Math.min(matchScore(m.name), matchScore(m.id), matchScore(m.subtitle));
       if (sc < 99) {
         hits.push({
@@ -255,7 +255,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onSelectAndFocus }) => {
       setQuery('');
       return;
     }
-    const model = STELLARIUM_3D_MODELS.find((m) => m.name.toLowerCase() === q || m.id.toLowerCase() === q);
+    const model = SPACECRAFT_3D_MODELS.find((m) => m.name.toLowerCase() === q || m.id.toLowerCase() === q);
     if (model) {
       onSelectAndFocus(model3DToSelectedObject(model));
       setFocused(false);

@@ -1,6 +1,6 @@
 /**
  * 3D Sky-Dome Spacecraft, Dwarf Planets & Minor Bodies Layer.
- * Renders all 9 Stellarium 3D .glb objects (ISS, Hubble, JWST, Voyager 1,
+ * Renders all 9 3D .glb objects (ISS, Hubble, JWST, Voyager 1,
  * Pluto, 1 Ceres, 4 Vesta, 101955 Bennu, 1P/Halley) directly on the celestial
  * sphere with glowing solar-glint beacons at wide FOV and lazy-loaded real 3D
  * GLB models when selected or zoomed in.
@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { eqDistToCartesian } from '../astronomy/coordinates';
-import { STELLARIUM_3D_MODELS, type Model3DCatalogItem } from '../astronomy/spacecraftCatalog';
+import { SPACECRAFT_3D_MODELS, type Model3DCatalogItem } from '../astronomy/spacecraftCatalog';
 
 interface SkyModelUnit {
   item: Model3DCatalogItem;
@@ -84,7 +84,7 @@ export class SpacecraftLayer {
     this.craftTex = createBeaconTexture('spacecraft');
     this.bodyTex = createBeaconTexture('dwarf-planet');
 
-    for (const item of STELLARIUM_3D_MODELS) {
+    for (const item of SPACECRAFT_3D_MODELS) {
       const root = new THREE.Group();
       const modelPivot = new THREE.Group();
       root.add(modelPivot);

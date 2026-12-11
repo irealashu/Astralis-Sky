@@ -15,7 +15,7 @@ import {
   updateEquatorialToHorizontalMatrix,
 } from '../astronomy/coordinates';
 import { computeSolarSystem, type SolarSystemBodyState } from '../astronomy/solarSystem';
-import { model3DToSelectedObject, STELLARIUM_3D_MODELS } from '../astronomy/spacecraftCatalog';
+import { model3DToSelectedObject, SPACECRAFT_3D_MODELS } from '../astronomy/spacecraftCatalog';
 import { dateToJD, getLSTHours } from '../astronomy/time';
 import type {
   ConstellationData,
@@ -197,7 +197,7 @@ export class StarScene {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(62, width / height, 0.05, 80000);
 
-    // Instantiate astronomical layers (Stellarium-powered 3D planets, Milky Way, artwork, landscapes, meteors)
+    // Instantiate astronomical layers (HiPS-Textured 3D planets, Milky Way, artwork, landscapes, meteors)
     this.atmosphere = new Atmosphere();
     this.milkyWay = new MilkyWayLayer();
     this.starField = new StarField(this.pixelRatio);
@@ -666,7 +666,7 @@ export class StarScene {
     if (this.config.labelDensity > 0.05) {
       ctx.font = '600 10.5px "JetBrains Mono", monospace';
       ctx.textAlign = 'left';
-      for (const m of STELLARIUM_3D_MODELS) {
+      for (const m of SPACECRAFT_3D_MODELS) {
         if (m.category !== 'spacecraft' && fov > 35 && this.config.selectedObject?.id !== m.id) continue;
         eqDistToCartesian(m.raHours, m.decDeg, 11050, this.tmpVec);
         this.tmpVec.applyMatrix4(this.skyMatrix);
@@ -795,9 +795,9 @@ export class StarScene {
     }
 
     // 1b. Spacecraft & 3D Minor Bodies (ISS, JWST, Hubble, Pluto, Ceres, etc.)
-    let bestModel = null as (typeof STELLARIUM_3D_MODELS)[number] | null;
+    let bestModel = null as (typeof SPACECRAFT_3D_MODELS)[number] | null;
     let bestModelAng = maxAngle * 1.4;
-    for (const m of STELLARIUM_3D_MODELS) {
+    for (const m of SPACECRAFT_3D_MODELS) {
       eqDistToCartesian(m.raHours, m.decDeg, 1.0, this.tmpVec2);
       const ang = Math.acos(THREE.MathUtils.clamp(eqDir.dot(this.tmpVec2), -1, 1));
       if (ang < bestModelAng) {

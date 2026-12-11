@@ -1,6 +1,6 @@
 /**
- * 3D Stellarium-Powered Solar System Renderer:
- *  - Sun: 3D HEALPix-textured solar photosphere + additive Stellarium corona sprite
+ * 3D HiPS-Textured Solar System Renderer:
+ *  - Sun: 3D HEALPix-textured solar photosphere + additive corona sprite
  *  - Moon: 3D HEALPix-textured lunar sphere with NASA CGI Moon Kit albedo + normal map
  *          and real 3D directional solar phase illumination + subtle earthshine
  *  - 7 Planets (Mercury..Neptune): Real 3D HEALPix-textured spheres with axial tilt,
@@ -73,7 +73,7 @@ function createSaturnRingGeometry(innerR: number, outerR: number, segments = 80)
     v.fromBufferAttribute(pos, i);
     const r = v.length();
     const rNorm = THREE.MathUtils.clamp((r - innerR) / (outerR - innerR), 0, 1);
-    // Stellarium's saturn_rings.png is a vertical radial strip (inner edge at bottom, outer at top)
+    // HiPS saturn_rings.png is a vertical radial strip (inner edge at bottom, outer at top)
     uv.setXY(i, 0.5, 1.0 - rNorm);
   }
   uv.needsUpdate = true;
@@ -113,15 +113,15 @@ export class SolarSystemLayer {
     this.group.add(this.sunLight, this.ambientLight);
 
     const loader = new THREE.TextureLoader();
-    this.haloTex = loader.load('./assets/stellarium/textures/halo.png');
+    this.haloTex = loader.load('./assets/sky/textures/halo.png');
     this.haloTex.colorSpace = THREE.SRGBColorSpace;
-    this.coronaTex = loader.load('./assets/stellarium/textures/corona.jpg');
+    this.coronaTex = loader.load('./assets/sky/textures/corona.jpg');
     this.coronaTex.colorSpace = THREE.SRGBColorSpace;
-    this.saturnRingTex = loader.load('./assets/stellarium/textures/saturn_rings.png');
+    this.saturnRingTex = loader.load('./assets/sky/textures/saturn_rings.png');
     this.saturnRingTex.colorSpace = THREE.SRGBColorSpace;
     this.saturnRingTex.wrapS = THREE.ClampToEdgeWrapping;
     this.saturnRingTex.wrapT = THREE.ClampToEdgeWrapping;
-    this.marsAtmoTex = loader.load('./assets/stellarium/textures/mars_atmosphere.png');
+    this.marsAtmoTex = loader.load('./assets/sky/textures/mars_atmosphere.png');
     this.marsAtmoTex.colorSpace = THREE.SRGBColorSpace;
 
     const bodies: SolarBodyId[] = [
@@ -147,11 +147,11 @@ export class SolarSystemLayer {
     tiltGroup.rotation.z = THREE.MathUtils.degToRad(AXIAL_TILT_DEG[id]);
     root.add(tiltGroup);
 
-    const baseUrl = `./assets/stellarium/planets/${id}`;
+    const baseUrl = `./assets/sky/planets/${id}`;
     const textures = loadHealpixTileTextures(baseUrl, { srgb: true });
     const normalTextures =
       id === 'moon'
-        ? loadHealpixTileTextures('./assets/stellarium/planets/moon-normal', { srgb: false })
+        ? loadHealpixTileTextures('./assets/sky/planets/moon-normal', { srgb: false })
         : new Array(12).fill(null);
 
     const materials: Array<THREE.MeshStandardMaterial | THREE.MeshBasicMaterial> = [];

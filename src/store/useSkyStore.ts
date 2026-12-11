@@ -43,7 +43,7 @@ export interface SkyState {
   showDSOs: boolean;
   nightMode: boolean;
 
-  // Scientific & Stellarium-style display controls
+  // Scientific & observatory-style display controls
   magLimit: number;
   bortleScale: number;
   minDistLy: number;

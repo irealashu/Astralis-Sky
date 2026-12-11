@@ -1,7 +1,7 @@
 /**
- * Curated Stellarium 3D GLB Spacecraft, Dwarf Planets & Minor Bodies Catalog.
- * Each entry maps directly to an extracted Stellarium Plus 3D GLB model in
- * public/assets/stellarium/models/ and can be searched, slewed to, and inspected
+ * Curated 3D GLB Spacecraft, Dwarf Planets & Minor Bodies Catalog.
+ * Each entry maps directly to an extracted Plus 3D GLB model in
+ * public/assets/sky/models/ and can be searched, slewed to, and inspected
  * interactively in 3D inside ObjectInspector.
  */
 import type { SelectedObject } from '../types/catalog';
@@ -20,13 +20,13 @@ export interface Model3DCatalogItem {
   notes: string;
 }
 
-export const STELLARIUM_3D_MODELS: Model3DCatalogItem[] = [
+export const SPACECRAFT_3D_MODELS: Model3DCatalogItem[] = [
   {
     id: 'pluto',
     name: 'Pluto',
     subtitle: 'Dwarf Planet · Kuiper Belt',
     category: 'dwarf-planet',
-    glbUrl: './assets/stellarium/models/Pluto.glb',
+    glbUrl: './assets/sky/models/Pluto.glb',
     raHours: 20.38,
     decDeg: -22.9,
     appMag: 14.4,
@@ -38,7 +38,7 @@ export const STELLARIUM_3D_MODELS: Model3DCatalogItem[] = [
     name: '1 Ceres',
     subtitle: 'Dwarf Planet · Main Asteroid Belt',
     category: 'dwarf-planet',
-    glbUrl: './assets/stellarium/models/1_Ceres.glb',
+    glbUrl: './assets/sky/models/1_Ceres.glb',
     raHours: 19.65,
     decDeg: -28.4,
     appMag: 7.6,
@@ -50,7 +50,7 @@ export const STELLARIUM_3D_MODELS: Model3DCatalogItem[] = [
     name: '4 Vesta',
     subtitle: 'Protoplanet · Main Asteroid Belt',
     category: 'asteroid',
-    glbUrl: './assets/stellarium/models/4_Vesta.glb',
+    glbUrl: './assets/sky/models/4_Vesta.glb',
     raHours: 14.12,
     decDeg: -4.8,
     appMag: 6.4,
@@ -62,7 +62,7 @@ export const STELLARIUM_3D_MODELS: Model3DCatalogItem[] = [
     name: '101955 Bennu',
     subtitle: 'Near-Earth Carbonaceous Asteroid',
     category: 'asteroid',
-    glbUrl: './assets/stellarium/models/101955_Bennu.glb',
+    glbUrl: './assets/sky/models/101955_Bennu.glb',
     raHours: 11.4,
     decDeg: 8.2,
     appMag: 18.5,
@@ -74,7 +74,7 @@ export const STELLARIUM_3D_MODELS: Model3DCatalogItem[] = [
     name: 'ISS (International Space Station)',
     subtitle: 'Crewed Orbital Research Station · LEO',
     category: 'spacecraft',
-    glbUrl: './assets/stellarium/models/ISS.glb',
+    glbUrl: './assets/sky/models/ISS.glb',
     raHours: 6.2,
     decDeg: 28.5,
     appMag: -3.2,
@@ -86,7 +86,7 @@ export const STELLARIUM_3D_MODELS: Model3DCatalogItem[] = [
     name: 'Hubble Space Telescope',
     subtitle: '2.4m Optical/UV Space Observatory · LEO',
     category: 'spacecraft',
-    glbUrl: './assets/stellarium/models/HST.glb',
+    glbUrl: './assets/sky/models/HST.glb',
     raHours: 8.45,
     decDeg: 19.2,
     appMag: 1.8,
@@ -98,7 +98,7 @@ export const STELLARIUM_3D_MODELS: Model3DCatalogItem[] = [
     name: 'James Webb Space Telescope',
     subtitle: '6.5m Infrared Observatory · Sun-Earth L2',
     category: 'spacecraft',
-    glbUrl: './assets/stellarium/models/jwst.glb',
+    glbUrl: './assets/sky/models/jwst.glb',
     raHours: 5.5,
     decDeg: 22.0,
     appMag: 14.2,
@@ -110,7 +110,7 @@ export const STELLARIUM_3D_MODELS: Model3DCatalogItem[] = [
     name: 'Voyager 1',
     subtitle: 'Interstellar Space Probe · Ophiuchus',
     category: 'spacecraft',
-    glbUrl: './assets/stellarium/models/voyager.glb',
+    glbUrl: './assets/sky/models/voyager.glb',
     raHours: 17.22,
     decDeg: 12.1,
     appMag: 30.0,
@@ -122,7 +122,7 @@ export const STELLARIUM_3D_MODELS: Model3DCatalogItem[] = [
     name: '1P/Halley (Comet Nucleus)',
     subtitle: 'Periodic Comet · 75-Year Orbit',
     category: 'comet',
-    glbUrl: './assets/stellarium/models/comet.glb',
+    glbUrl: './assets/sky/models/comet.glb',
     raHours: 8.15,
     decDeg: 9.4,
     appMag: 24.5,

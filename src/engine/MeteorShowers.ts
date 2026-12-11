@@ -1,5 +1,5 @@
 /**
- * Stellarium Meteor Showers & Animated Shooting Stars Layer.
+ * Meteor Showers & Animated Shooting Stars Layer.
  * Uses the 16 real IAU meteor showers from public/data/meteor_showers.json
  * to spawn realistic animated meteor streaks radiating outward from active
  * shower radiants (plus sporadic meteors when skies are dark).

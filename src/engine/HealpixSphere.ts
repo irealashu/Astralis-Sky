@@ -9,7 +9,7 @@
  *  - 'equatorial': Matches Astralis-Sky J2000 equatorial basis:
  *      x = cos(dec)*cos(ra), y = sin(dec), z = -cos(dec)*sin(ra)
  *  - 'horizontal': Matches Astralis-Sky observer horizontal basis (+Y zenith, -Z north, +X east):
- *      For Stellarium 'observed' landscapes where phi = azimuth, theta = zenith angle.
+ *      For 'observed' landscapes where phi = azimuth, theta = zenith angle.
  *  - 'planet': Standard Three.js sphere (+Y north pole, right-handed).
  */
 import * as THREE from 'three';
@@ -71,7 +71,7 @@ function sphericalToXYZ(
     out[1] = radius * z;
     out[2] = -radius * sinTheta * sinPhi;
   } else if (frame === 'horizontal') {
-    // Stellarium observed landscape: phi=0 is North (-Z), increasing East (+X) or West (-X)
+    // observed landscape: phi=0 is North (-Z), increasing East (+X) or West (-X)
     // In Three.js horizontal: -Z = North, +X = East, +Y = Zenith
     out[0] = -radius * sinTheta * sinPhi;
     out[1] = radius * z;
@@ -127,7 +127,7 @@ export function createHealpixSphereGeometry(opts: HealpixGeometryOptions): THREE
       for (let i = 0; i <= segs; i++) {
         const u = i / segs; // 0..1
 
-        // IVOA HiPS / Stellarium tile UV mapping (with Three.js flipY = true):
+        // IVOA HiPS / tile UV mapping (with Three.js flipY = true):
         // Top-left of tile image (u=0, v=1) = south corner (ix=0, iy=0);
         // Bottom-right of tile image (u=1, v=0) = north corner (ix=1, iy=1);
         // Right-handed tile chirality (ix = 1 - v, iy = u) ensures seamless borders across all 12 faces.

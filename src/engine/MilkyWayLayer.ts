@@ -1,6 +1,6 @@
 /**
- * Real Stellarium Milky Way HiPS Survey Dome.
- * Renders the 12 HEALPix Norder0 Milky Way tiles (`public/assets/stellarium/milkyway/Npix0..11.webp`)
+ * Real Milky Way HiPS Survey Dome.
+ * Renders the 12 HEALPix Norder0 Milky Way tiles (`public/assets/sky/milkyway/Npix0..11.webp`)
  * in exact J2000 equatorial coordinates, smoothly responding to solar twilight,
  * Bortle light pollution, and Night Vision red-light mode.
  */
@@ -21,7 +21,7 @@ export class MilkyWayLayer {
       inward: true,
     });
 
-    this.textures = loadHealpixTileTextures('./assets/stellarium/milkyway', { srgb: true });
+    this.textures = loadHealpixTileTextures('./assets/sky/milkyway', { srgb: true });
     this.materials = this.textures.map(
       (tex) =>
         new THREE.MeshBasicMaterial({

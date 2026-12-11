@@ -1,7 +1,7 @@
 /**
  * Interactive 3D Model & Planet Preview Canvas for ObjectInspector.
  * Renders:
- *  - Real Stellarium .glb 3D models (Pluto, Ceres, Vesta, Bennu, ISS, Hubble, JWST, Voyager, Comet) via GLTFLoader
+ *  - Real .glb 3D models (Pluto, Ceres, Vesta, Bennu, ISS, Hubble, JWST, Voyager, Comet) via GLTFLoader
  *  - Real 3D HEALPix-textured planets & Moon (with normal map & Saturn's 3D rings)
  * Supports pointer drag-to-orbit inspection with smooth auto-rotation.
  */
@@ -109,10 +109,10 @@ export const ModelViewer3D: React.FC<ModelViewer3DProps> = ({ glbUrl, planetId, 
         frame: 'planet',
         inward: false,
       });
-      const texs = loadHealpixTileTextures(`./assets/stellarium/planets/${planetId}`, { srgb: true });
+      const texs = loadHealpixTileTextures(`./assets/sky/planets/${planetId}`, { srgb: true });
       const normTexs =
         planetId === 'moon'
-          ? loadHealpixTileTextures('./assets/stellarium/planets/moon-normal', { srgb: false })
+          ? loadHealpixTileTextures('./assets/sky/planets/moon-normal', { srgb: false })
           : new Array(12).fill(null);
 
       const mats = texs.map((t, i) =>
@@ -141,7 +141,7 @@ export const ModelViewer3D: React.FC<ModelViewer3DProps> = ({ glbUrl, planetId, 
           uv.setXY(i, 0.5, 1.0 - rNorm);
         }
         rGeo.rotateX(-Math.PI / 2);
-        const rTex = new THREE.TextureLoader().load('./assets/stellarium/textures/saturn_rings.png');
+        const rTex = new THREE.TextureLoader().load('./assets/sky/textures/saturn_rings.png');
         rTex.colorSpace = THREE.SRGBColorSpace;
         const rMat = new THREE.MeshStandardMaterial({
           map: rTex,
