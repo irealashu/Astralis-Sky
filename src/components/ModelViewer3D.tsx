@@ -14,7 +14,7 @@ import { createHealpixSphereGeometry, loadHealpixTileTextures } from '../engine/
 
 interface ModelViewer3DProps {
   glbUrl?: string;
-  planetId?: SolarBodyId;
+  planetId?: string;
   nightMode: boolean;
 }
 

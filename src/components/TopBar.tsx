@@ -7,6 +7,7 @@
  */
 import React, { useMemo, useRef, useState, useEffect } from 'react';
 import { Search, SlidersHorizontal, Info, X, Sparkles } from 'lucide-react';
+import { PLANETARY_MOONS } from '../astronomy/planetaryMoons';
 import { model3DToSelectedObject, SPACECRAFT_3D_MODELS } from '../astronomy/spacecraftCatalog';
 import { useSkyStore } from '../store/useSkyStore';
 import type { SelectedObject } from '../types/catalog';
@@ -113,6 +114,36 @@ export const TopBar: React.FC<TopBarProps> = ({ onSelectAndFocus }) => {
             moonsCount: b.moonsCount,
             colorHex: b.color,
             notes: b.notes,
+          },
+        });
+      }
+    }
+
+    for (const m of PLANETARY_MOONS) {
+      const sc = Math.min(matchScore(m.name), matchScore(m.id), matchScore(`${m.name} ${m.parent}`));
+      if (sc < 99) {
+        const parentBody = solarBodies.find((b) => b.id === m.parent);
+        const parentName = m.parent.charAt(0).toUpperCase() + m.parent.slice(1);
+        hits.push({
+          score: sc - 0.35,
+          id: `pmoon-${m.id}`,
+          title: m.name,
+          meta: `Moon of ${parentName} · Ø ${m.diameterKm.toLocaleString()} km · mag ${m.appMag.toFixed(1)}`,
+          tag: 'Moon',
+          selection: {
+            kind: 'moon',
+            id: m.id,
+            name: m.name,
+            subtitle: `Moon of ${parentName} · ${m.periodDays < 0 ? 'Retrograde ' : ''}${Math.abs(m.periodDays).toFixed(2)}d orbit`,
+            raHours: parentBody?.raHours ?? 0,
+            decDeg: parentBody?.decDeg ?? 0,
+            distAu: parentBody?.distAu,
+            appMag: m.appMag,
+            colorHex: m.color,
+            glbUrl: m.glbUrl,
+            hipsPlanetId: m.hipsId,
+            parentBodyId: m.parent,
+            notes: m.notes,
           },
         });
       }

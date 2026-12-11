@@ -174,13 +174,13 @@ export const ObjectInspector: React.FC<ObjectInspectorProps> = ({
         </button>
       </div>
 
-      {/* Interactive 3D Preview for Solar System Bodies & 3D GLB Models */}
-      {(sel.glbUrl || sel.kind === 'planet' || sel.kind === 'moon' || sel.kind === 'sun') && (
+      {/* Interactive 3D Preview for Solar System Bodies, Planetary Moons & 3D GLB Models */}
+      {(sel.glbUrl || sel.hipsPlanetId || sel.kind === 'planet' || sel.kind === 'moon' || sel.kind === 'sun') && (
         <ModelViewer3D
           glbUrl={sel.glbUrl}
           planetId={
-            !sel.glbUrl && (sel.kind === 'planet' || sel.kind === 'moon' || sel.kind === 'sun')
-              ? (sel.id as SolarBodyId)
+            !sel.glbUrl
+              ? (sel.hipsPlanetId ?? (sel.kind === 'planet' || sel.kind === 'moon' || sel.kind === 'sun' ? (sel.id as SolarBodyId) : undefined))
               : undefined
           }
           nightMode={nightMode}

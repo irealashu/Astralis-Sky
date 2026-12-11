@@ -13,6 +13,7 @@ import {
   SPECTRAL_LETTERS,
   spectralIndexToTeff,
   updateEquatorialToHorizontalMatrix,
+  vector3ToHor,
 } from '../astronomy/coordinates';
 import { computeSolarSystem, type SolarSystemBodyState } from '../astronomy/solarSystem';
 import { model3DToSelectedObject, SPACECRAFT_3D_MODELS } from '../astronomy/spacecraftCatalog';
@@ -298,7 +299,13 @@ export class StarScene {
     this.trackingLocked = false;
     let ra = obj.raHours;
     let dec = obj.decDeg;
-    if (obj.kind === 'sun' || obj.kind === 'moon' || obj.kind === 'planet') {
+    if (obj.parentBodyId) {
+      const liveParent = this.latestSolarBodies.find((b) => b.id === obj.parentBodyId);
+      if (liveParent) {
+        ra = liveParent.raHours;
+        dec = liveParent.decDeg;
+      }
+    } else if (obj.kind === 'sun' || obj.kind === 'moon' || obj.kind === 'planet') {
       const liveBody = this.latestSolarBodies.find((b) => b.id === obj.id);
       if (liveBody) {
         ra = liveBody.raHours;
@@ -309,7 +316,9 @@ export class StarScene {
     const lst = getLSTHours(jd, this.config.lng);
     const hor = eqToHor(ra, dec, this.config.lat, lst, false);
     let targetFov = 28;
-    if (obj.kind === 'sun' || obj.kind === 'moon') {
+    if (obj.parentBodyId) {
+      targetFov = 0.22; // Crisp telescope view showing planetary moon + parent planet
+    } else if (obj.kind === 'sun' || obj.kind === 'moon') {
       targetFov = 2.2;
     } else if (obj.kind === 'planet') {
       // Slew to realistic telescope magnification matching each planet's true angular diameter
@@ -419,16 +428,27 @@ export class StarScene {
     // Continuous rock-solid target tracking (smooth initial fly-to, then zero-lag lock across date steps & time warps)
     if (this.config.tracking && this.config.selectedObject) {
       const sel = this.config.selectedObject;
-      let ra = sel.raHours;
-      let dec = sel.decDeg;
-      if (sel.kind === 'sun' || sel.kind === 'moon' || sel.kind === 'planet') {
-        const liveBody = this.latestSolarBodies.find((b) => b.id === sel.id);
-        if (liveBody) {
-          ra = liveBody.raHours;
-          dec = liveBody.decDeg;
+      let hor: { azDeg: number; altDeg: number };
+      if (sel.parentBodyId) {
+        const mPos = this.solarLayer.getMoonWorldPos(sel.id);
+        if (mPos && mPos.lengthSq() > 1) {
+          hor = vector3ToHor(mPos);
+        } else {
+          const liveParent = this.latestSolarBodies.find((b) => b.id === sel.parentBodyId);
+          hor = eqToHor(liveParent?.raHours ?? sel.raHours, liveParent?.decDeg ?? sel.decDeg, this.config.lat, lst, false);
         }
+      } else {
+        let ra = sel.raHours;
+        let dec = sel.decDeg;
+        if (sel.kind === 'sun' || sel.kind === 'moon' || sel.kind === 'planet') {
+          const liveBody = this.latestSolarBodies.find((b) => b.id === sel.id);
+          if (liveBody) {
+            ra = liveBody.raHours;
+            dec = liveBody.decDeg;
+          }
+        }
+        hor = eqToHor(ra, dec, this.config.lat, lst, false);
       }
-      const hor = eqToHor(ra, dec, this.config.lat, lst, false);
       if (this.trackingLocked || this.pendingTimeJump || Math.abs(this.config.timeScale) > 10) {
         this.controls.snapPlanetariumTo(hor.azDeg, hor.altDeg);
         this.trackingLocked = true;
@@ -610,17 +630,27 @@ export class StarScene {
     // 1. Selected Object Reticle (highest priority)
     const sel = this.config.selectedObject;
     if (sel) {
-      let ra = sel.raHours;
-      let dec = sel.decDeg;
-      if (sel.kind === 'sun' || sel.kind === 'moon' || sel.kind === 'planet') {
-        const live = this.latestSolarBodies.find((b) => b.id === sel.id);
-        if (live) {
-          ra = live.raHours;
-          dec = live.decDeg;
+      if (sel.parentBodyId) {
+        const mPos = this.solarLayer.getMoonWorldPos(sel.id);
+        if (mPos && mPos.lengthSq() > 1) {
+          this.tmpVec.copy(mPos);
+        } else {
+          eqDistToCartesian(sel.raHours, sel.decDeg, 11200, this.tmpVec);
+          this.tmpVec.applyMatrix4(this.skyMatrix);
         }
+      } else {
+        let ra = sel.raHours;
+        let dec = sel.decDeg;
+        if (sel.kind === 'sun' || sel.kind === 'moon' || sel.kind === 'planet') {
+          const live = this.latestSolarBodies.find((b) => b.id === sel.id);
+          if (live) {
+            ra = live.raHours;
+            dec = live.decDeg;
+          }
+        }
+        eqDistToCartesian(ra, dec, 11200, this.tmpVec);
+        this.tmpVec.applyMatrix4(this.skyMatrix);
       }
-      eqDistToCartesian(ra, dec, 11200, this.tmpVec);
-      this.tmpVec.applyMatrix4(this.skyMatrix);
 
       const pt = projectWorld(this.tmpVec);
       if (pt) {
@@ -659,6 +689,19 @@ export class StarScene {
       if (pt && tryPlace(pt.x + 13, pt.y, ctx.measureText(b.name).width, 13, false)) {
         ctx.fillStyle = night ? '#f87171' : b.id === 'sun' ? '#fef08a' : '#f8fafc';
         ctx.fillText(b.name, pt.x + 13, pt.y);
+      }
+    }
+
+    // 2a. Planetary Moon labels (Io, Europa, Ganymede, Callisto, Titan, Rhea, Phobos, Triton, etc. at telescope FOV)
+    if (fov < 3.5 && this.config.labelDensity > 0.05) {
+      ctx.font = '500 10px "Plus Jakarta Sans", sans-serif';
+      ctx.textAlign = 'left';
+      for (const m of this.solarLayer.getVisibleMoonMarkers()) {
+        const pt = projectWorld(m.worldPos);
+        if (pt && tryPlace(pt.x + 10, pt.y, ctx.measureText(m.def.name).width, 12, false)) {
+          ctx.fillStyle = night ? '#fca5a5' : '#cbd5e1';
+          ctx.fillText(m.def.name, pt.x + 10, pt.y);
+        }
       }
     }
 
@@ -758,6 +801,40 @@ export class StarScene {
 
     // Transform horizontal ray direction back to J2000 Equatorial unit vector
     const eqDir = this.tmpVec.copy(ray.direction).applyMatrix4(this.invSkyMatrix).normalize();
+
+    // 0. Planetary Moons (when zoomed in near a planet)
+    if (this.controls.currentFov < 4.5) {
+      let bestMoon = null as ReturnType<SolarSystemLayer['getVisibleMoonMarkers']>[number] | null;
+      let bestMoonAng = maxAngle * 1.4;
+      for (const m of this.solarLayer.getVisibleMoonMarkers()) {
+        this.tmpVec2.copy(m.worldPos).normalize();
+        const ang = Math.acos(THREE.MathUtils.clamp(ray.direction.dot(this.tmpVec2), -1, 1));
+        if (ang < bestMoonAng) {
+          bestMoonAng = ang;
+          bestMoon = m;
+        }
+      }
+      if (bestMoon) {
+        const parentBody = this.latestSolarBodies.find((b) => b.id === bestMoon.def.parent);
+        const parentName = bestMoon.def.parent.charAt(0).toUpperCase() + bestMoon.def.parent.slice(1);
+        this.callbacks.onSelectObject({
+          kind: 'moon',
+          id: bestMoon.def.id,
+          name: bestMoon.def.name,
+          subtitle: `Moon of ${parentName} · ${bestMoon.def.periodDays < 0 ? 'Retrograde ' : ''}${Math.abs(bestMoon.def.periodDays).toFixed(2)}d orbit`,
+          raHours: parentBody?.raHours ?? 0,
+          decDeg: parentBody?.decDeg ?? 0,
+          distAu: parentBody?.distAu,
+          appMag: bestMoon.def.appMag,
+          colorHex: bestMoon.def.color,
+          glbUrl: bestMoon.def.glbUrl,
+          hipsPlanetId: bestMoon.def.hipsId,
+          parentBodyId: bestMoon.def.parent,
+          notes: bestMoon.def.notes,
+        });
+        return;
+      }
+    }
 
     // 1. Solar System bodies
     let bestSolar: SolarSystemBodyState | null = null;

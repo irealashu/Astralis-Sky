@@ -8,8 +8,29 @@
  *    and wide-FOV optical glare halos that smoothly reveal the 3D discs on zoom.
  */
 import * as THREE from 'three';
+import {
+  computeMoonLocalOffset,
+  PLANETARY_MOONS,
+  type PlanetaryMoonDef,
+} from '../astronomy/planetaryMoons';
 import type { SolarBodyId, SolarSystemBodyState } from '../astronomy/solarSystem';
 import { createHealpixSphereGeometry, loadHealpixTileTextures } from './HealpixSphere';
+
+export interface MoonRenderState {
+  def: PlanetaryMoonDef;
+  worldPos: THREE.Vector3;
+  visible: boolean;
+}
+
+interface MoonRenderUnit {
+  def: PlanetaryMoonDef;
+  group: THREE.Group;
+  mesh: THREE.Mesh;
+  materials: THREE.MeshStandardMaterial[];
+  textures: Array<THREE.Texture | null>;
+  halo: THREE.Sprite;
+  worldPos: THREE.Vector3;
+}
 
 interface PlanetRenderUnit {
   id: SolarBodyId;
@@ -85,14 +106,16 @@ function createSaturnRingGeometry(innerR: number, outerR: number, segments = 80)
 export class SolarSystemLayer {
   public readonly group: THREE.Group;
   private readonly units = new Map<SolarBodyId, PlanetRenderUnit>();
+  private readonly moonUnits: MoonRenderUnit[] = [];
   private readonly sharedSphereGeo: THREE.BufferGeometry;
+  private readonly simpleMoonGeo: THREE.SphereGeometry;
   private readonly sunLight: THREE.DirectionalLight;
   private readonly ambientLight: THREE.AmbientLight;
   private readonly haloTex: THREE.Texture;
   private readonly coronaTex: THREE.Texture;
   private readonly saturnRingTex: THREE.Texture;
-  private readonly marsAtmoTex: THREE.Texture;
   private readonly tmpVec = new THREE.Vector3();
+  private readonly tmpMoonLocal = new THREE.Vector3();
   private readonly tmpSunHor = new THREE.Vector3(0, 1, 0);
 
   constructor() {
@@ -105,6 +128,7 @@ export class SolarSystemLayer {
       frame: 'planet',
       inward: false,
     });
+    this.simpleMoonGeo = new THREE.SphereGeometry(1.0, 20, 14);
 
     // Real 3D solar lighting for planets & Moon (balanced ambient so planets are always crisply legible)
     this.sunLight = new THREE.DirectionalLight(0xfff9ee, 3.2);
@@ -121,8 +145,6 @@ export class SolarSystemLayer {
     this.saturnRingTex.colorSpace = THREE.SRGBColorSpace;
     this.saturnRingTex.wrapS = THREE.ClampToEdgeWrapping;
     this.saturnRingTex.wrapT = THREE.ClampToEdgeWrapping;
-    this.marsAtmoTex = loader.load('./assets/sky/textures/mars_atmosphere.png');
-    this.marsAtmoTex.colorSpace = THREE.SRGBColorSpace;
 
     const bodies: SolarBodyId[] = [
       'sun',
@@ -138,6 +160,69 @@ export class SolarSystemLayer {
 
     for (const id of bodies) {
       this.units.set(id, this.buildBodyUnit(id));
+    }
+
+    // Build all 19 major planetary moons attached to their parent planet's equatorial tiltGroup
+    for (const def of PLANETARY_MOONS) {
+      const parentUnit = this.units.get(def.parent);
+      if (!parentUnit) continue;
+      const mGroup = new THREE.Group();
+      let mesh: THREE.Mesh;
+      const materials: THREE.MeshStandardMaterial[] = [];
+      let textures: Array<THREE.Texture | null> = [];
+
+      if (def.hipsId) {
+        textures = loadHealpixTileTextures(`./assets/sky/planets/${def.hipsId}`, { srgb: true });
+        for (let f = 0; f < 12; f++) {
+          materials.push(
+            new THREE.MeshStandardMaterial({
+              map: textures[f],
+              roughness: 0.88,
+              metalness: 0.0,
+              emissive: new THREE.Color(0x141a28),
+              emissiveIntensity: 0.25,
+            })
+          );
+        }
+        mesh = new THREE.Mesh(this.sharedSphereGeo, materials);
+      } else {
+        const mat = new THREE.MeshStandardMaterial({
+          color: new THREE.Color(def.color),
+          roughness: 0.9,
+          metalness: 0.0,
+          emissive: new THREE.Color(def.color),
+          emissiveIntensity: 0.22,
+        });
+        materials.push(mat);
+        mesh = new THREE.Mesh(this.simpleMoonGeo, mat);
+      }
+
+      mesh.scale.setScalar(def.radiusRatio);
+      mesh.renderOrder = 4;
+      mGroup.add(mesh);
+
+      const haloMat = new THREE.SpriteMaterial({
+        map: this.haloTex,
+        color: new THREE.Color(def.color),
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      const halo = new THREE.Sprite(haloMat);
+      halo.renderOrder = 4;
+      mGroup.add(halo);
+
+      parentUnit.tiltGroup.add(mGroup);
+      this.moonUnits.push({
+        def,
+        group: mGroup,
+        mesh,
+        materials,
+        textures,
+        halo,
+        worldPos: new THREE.Vector3(),
+      });
     }
   }
 
@@ -204,21 +289,6 @@ export class SolarSystemLayer {
       ringMesh.renderOrder = 4;
       tiltGroup.add(ringMesh);
       extraMesh = ringMesh;
-    } else if (id === 'mars') {
-      // Subtle Mars atmospheric limb glow
-      const atmoMat = new THREE.SpriteMaterial({
-        map: this.marsAtmoTex,
-        color: 0xffa07a,
-        transparent: true,
-        opacity: 0.32,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      });
-      const atmoSprite = new THREE.Sprite(atmoMat);
-      atmoSprite.scale.set(2.35, 2.35, 1);
-      atmoSprite.renderOrder = 4;
-      root.add(atmoSprite);
-      extraMesh = atmoSprite;
     }
 
     // Optical glare / solar corona sprite
@@ -341,14 +411,74 @@ export class SolarSystemLayer {
         rm.color.setHex(tint);
       }
     }
+
+    // Update all 19 major planetary moons in their parent planet's real-time equatorial orbit
+    const showMoons = params.fovDeg < 4.5;
+    for (const m of this.moonUnits) {
+      const parentUnit = this.units.get(m.def.parent);
+      if (!parentUnit || !parentUnit.root.visible) {
+        m.group.visible = false;
+        continue;
+      }
+
+      const isSelected = params.selectedId === m.def.id;
+      const visible = showMoons || isSelected;
+      m.group.visible = visible;
+      if (!visible) continue;
+
+      computeMoonLocalOffset(m.def, params.simTimeMs, this.tmpMoonLocal);
+      m.group.position.copy(this.tmpMoonLocal);
+
+      // Keep pinpoint optical glint legible at telescope FOV while fading gently at ultra-close zoom
+      const parentR = Math.max(0.08, parentUnit.tiltGroup.scale.x);
+      const pinpointWorld = R * Math.tan(THREE.MathUtils.degToRad(params.fovDeg) * 0.5) * 0.016;
+      const haloLocal = Math.max(m.def.radiusRatio * 3.2, pinpointWorld / parentR);
+      m.halo.scale.set(haloLocal, haloLocal, 1);
+
+      const hMat = m.halo.material as THREE.SpriteMaterial;
+      hMat.opacity = THREE.MathUtils.clamp((params.fovDeg - 0.02) / 0.6, 0.25, 0.9);
+      hMat.color.setHex(params.nightMode ? 0xff3333 : new THREE.Color(m.def.color).getHex());
+
+      const mTint = params.nightMode ? 0xff3b3b : (m.def.hipsId ? 0xffffff : new THREE.Color(m.def.color).getHex());
+      for (const mat of m.materials) mat.color.setHex(mTint);
+
+      parentUnit.root.updateMatrixWorld(true);
+      m.group.getWorldPosition(m.worldPos);
+    }
+  }
+
+  public getMoonWorldPos(moonId: string): THREE.Vector3 | null {
+    const found = this.moonUnits.find((m) => m.def.id === moonId);
+    if (!found) return null;
+    const parentUnit = this.units.get(found.def.parent);
+    if (parentUnit) {
+      parentUnit.root.updateMatrixWorld(true);
+      found.group.getWorldPosition(found.worldPos);
+    }
+    return found.worldPos;
+  }
+
+  public getVisibleMoonMarkers(): MoonRenderState[] {
+    return this.moonUnits
+      .filter((m) => m.group.visible)
+      .map((m) => ({
+        def: m.def,
+        worldPos: m.worldPos,
+        visible: m.group.visible,
+      }));
   }
 
   public dispose(): void {
     this.sharedSphereGeo.dispose();
+    this.simpleMoonGeo.dispose();
     this.haloTex.dispose();
     this.coronaTex.dispose();
     this.saturnRingTex.dispose();
-    this.marsAtmoTex.dispose();
+    for (const m of this.moonUnits) {
+      for (const mat of m.materials) mat.dispose();
+      for (const t of m.textures) t?.dispose();
+      (m.halo.material as THREE.SpriteMaterial).dispose();
+    }
     for (const unit of this.units.values()) {
       for (const m of unit.materials) m.dispose();
       for (const t of unit.textures) t?.dispose();

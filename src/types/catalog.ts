@@ -132,6 +132,8 @@ export interface SelectedObject {
   moonsCount?: number;
   notes?: string;
   glbUrl?: string;
+  hipsPlanetId?: string;
+  parentBodyId?: string;
   dsoImage?: string;
   x?: number;
   y?: number;
